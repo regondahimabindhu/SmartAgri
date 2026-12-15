@@ -1,0 +1,48 @@
+{
+  "name": "SmartAgri - 05 Crop Health Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartagri-crop-health-agent",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "chl-webhook",
+      "name": "Webhook (Crop Health Agent)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 260],
+      "webhookId": "smartagri-crop-health-agent"
+    },
+    {
+      "parameters": {
+        "jsCode": "const t = ($input.first().json.body || $input.first().json).telemetry || $input.first().json;\nconst temp = Number(t.ambientTemp);\nconst hum = Number(t.humidity);\nconst fungalConducive = hum > 80 && temp >= 24 && temp <= 33;\nconst heatStress = temp >= 35;\nconst riskLevel = fungalConducive ? 'CRITICAL' : heatStress ? 'ELEVATED_HEAT_STRESS' : hum > 72 ? 'ELEVATED' : 'LOW';\nreturn [{ json: {\n  agent: 'Crop Health Agent',\n  riskLevel,\n  fungalConducive,\n  heatStress,\n  diagnosticDisclaimer: 'Environmental sensor readings indicate elevated risk only and do not confirm plant disease without visual or lab inspection.',\n  recommendation: fungalConducive ? 'TRIGGER_BIOSHIELD' : heatStress ? 'HEAT_MITIGATION_MONITOR' : 'ROUTINE_MONITOR'\n} }];"
+      },
+      "id": "chl-eval",
+      "name": "Evaluate Fungal & Heat Stress Risk",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 260]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "chl-resp",
+      "name": "Respond Crop Health",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [740, 260]
+    }
+  ],
+  "connections": {
+    "Webhook (Crop Health Agent)": { "main": [[{ "node": "Evaluate Fungal & Heat Stress Risk", "type": "main", "index": 0 }]] },
+    "Evaluate Fungal & Heat Stress Risk": { "main": [[{ "node": "Respond Crop Health", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "SmartAgri" }]
+}

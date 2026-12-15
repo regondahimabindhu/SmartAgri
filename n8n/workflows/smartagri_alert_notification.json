@@ -1,0 +1,88 @@
+{
+  "name": "SmartAgri - 08 Alert Notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartagri-alert-notification",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "alt-webhook",
+      "name": "Webhook (Alert Trigger)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 260],
+      "webhookId": "smartagri-alert-notification"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $env.SLACK_WEBHOOK_URL || '' }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "alt-has-slack",
+      "name": "Slack Webhook Configured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [460, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { text: '🌱 SmartAgri Alert [' + (($json.body && $json.body.primaryAction) || 'ADVISORY') + ']: ' + (($json.body && $json.body.summary) || 'Check dashboard') } }}",
+        "options": { "timeout": 4000 }
+      },
+      "id": "alt-send-slack",
+      "name": "Send Slack Advisory",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "continueOnFail": true,
+      "position": [720, 180]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nreturn [{ json: { delivered: false, fallback: 'CONSOLE_LOG_ONLY', alert: body } }];"
+      },
+      "id": "alt-fallback",
+      "name": "Log Alert Locally (No Webhook Set)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 340]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "alt-resp",
+      "name": "Respond Alert Result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [960, 260]
+    }
+  ],
+  "connections": {
+    "Webhook (Alert Trigger)": { "main": [[{ "node": "Slack Webhook Configured?", "type": "main", "index": 0 }]] },
+    "Slack Webhook Configured?": {
+      "main": [
+        [{ "node": "Send Slack Advisory", "type": "main", "index": 0 }],
+        [{ "node": "Log Alert Locally (No Webhook Set)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send Slack Advisory": { "main": [[{ "node": "Respond Alert Result", "type": "main", "index": 0 }]] },
+    "Log Alert Locally (No Webhook Set)": { "main": [[{ "node": "Respond Alert Result", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "SmartAgri" }]
+}

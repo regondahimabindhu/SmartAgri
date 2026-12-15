@@ -1,6 +1,11 @@
-// Client Dashboard Logic for Agentic AI Smart Agriculture Framework
+// Client Dashboard Logic for SmartAgri (Agentic AI + Node-RED + n8n)
 
-let latestState = { telemetry: null, logs: [], agentStatus: { mode: 'autonomous', pendingApproval: null } };
+let latestState = {
+  telemetry: null,
+  logs: [],
+  agentStatus: { mode: 'autonomous', pendingApproval: null },
+  n8nExecutions: []
+};
 let lastAnimatedDecisionId = null;
 let sliderDebounceTimer = null;
 let expandedTools = new Set();
@@ -19,6 +24,8 @@ function applyFullState(payload) {
     updateLogsUI(payload.logs);
     if (payload.logs[0]) {
       updateRiskSummary(payload.logs[0]);
+      updateSpecializedAgentsUI(payload.logs[0]);
+      updateRecommendationsUI(payload.logs[0]);
       if (payload.logs[0].id !== lastAnimatedDecisionId) {
         lastAnimatedDecisionId = payload.logs[0].id;
         animateOodaPipeline(payload.logs[0]);
@@ -29,19 +36,162 @@ function applyFullState(payload) {
     latestState.agentStatus = payload.agentStatus;
     updateModeAndApprovalUI(payload.agentStatus);
   }
+  if (payload.n8nExecutions) {
+    latestState.n8nExecutions = payload.n8nExecutions;
+    updateN8nExecutionsUI(payload.n8nExecutions);
+  }
 }
 
 async function fetchInitialState() {
   try {
-    const res = await fetch('/api/agent/memory');
-    const data = await res.json();
+    const [memRes, n8nRes] = await Promise.all([
+      fetch('/api/agent/memory'),
+      fetch('/api/n8n/status')
+    ]);
+    const data = await memRes.json();
+    const n8nData = await n8nRes.json();
     applyFullState({
       telemetry: data.latestTelemetry,
       logs: data.logs,
-      agentStatus: data.agentStatus
+      agentStatus: data.agentStatus,
+      n8nExecutions: data.n8nExecutions
     });
+    updateN8nStatusUI(n8nData);
   } catch (err) {
     console.error('Failed initial fetch:', err);
+  }
+}
+
+async function refreshN8nStatus() {
+  try {
+    const [statusRes, execRes] = await Promise.all([
+      fetch('/api/n8n/status'),
+      fetch('/api/n8n/executions')
+    ]);
+    const statusData = await statusRes.json();
+    const execData = await execRes.json();
+    updateN8nStatusUI(statusData);
+    if (execData.executions) updateN8nExecutionsUI(execData.executions);
+  } catch (err) {
+    console.error('Failed n8n status refresh:', err);
+  }
+}
+
+function updateN8nStatusUI(data) {
+  if (!data || !data.n8n) return;
+  const n = data.n8n;
+  const pill = document.getElementById('n8n-status-pill');
+  const detail = document.getElementById('n8n-status-detail');
+  if (pill) {
+    if (n.reachable) {
+      pill.innerText = 'n8n Connected';
+      pill.className = 'status-pill pill-green';
+    } else if (n.enabled) {
+      pill.innerText = 'n8n Unreachable (Fallback)';
+      pill.className = 'status-pill pill-red';
+    } else {
+      pill.innerText = 'Local Orchestration';
+      pill.className = 'status-pill pill-amber';
+    }
+  }
+  if (detail) {
+    detail.innerText = n.reachable
+      ? `Connected to ${n.baseUrl} (${n.latencyMs}ms) | Storage: ${(data.storageBackend || 'sqlite').toUpperCase()}`
+      : `${n.note || 'n8n offline; local 6-agent fallback active.'} | Storage: ${(data.storageBackend || 'sqlite').toUpperCase()}`;
+  }
+  const backendBadge = document.getElementById('storage-backend-badge');
+  if (backendBadge && data.storageBackend) {
+    backendBadge.innerText = `${data.storageBackend.toUpperCase()} Persistent Memory`;
+  }
+}
+
+function updateN8nExecutionsUI(executions) {
+  const box = document.getElementById('n8n-exec-list');
+  if (!box) return;
+  if (!executions || executions.length === 0) {
+    box.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted);">No workflow executions recorded yet.</div>';
+    return;
+  }
+  box.innerHTML = executions.slice(0, 8).map((ex) => {
+    const cls = ex.status === 'SUCCESS' || ex.status === 'APPROVED_EXECUTED'
+      ? 'pill-green'
+      : ex.status.includes('FAIL') || ex.status === 'REJECTED' || ex.status.includes('BLOCKED')
+        ? 'pill-red'
+        : 'pill-amber';
+    return `
+      <div class="n8n-exec-item">
+        <div class="n8n-exec-top">
+          <b>${escapeHtml(ex.workflowName)}</b>
+          <span class="status-pill ${cls}">${escapeHtml(ex.status)}</span>
+        </div>
+        <div style="color:var(--text-muted);">${new Date(ex.timestamp).toLocaleTimeString()} · ${escapeHtml(ex.summary || ex.triggerSource)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function updateSpecializedAgentsUI(decision) {
+  const grid = document.getElementById('specialized-agents-grid');
+  if (!grid || !decision || !decision.agentReports) return;
+  const r = decision.agentReports;
+  const cards = [
+    { title: 'Soil Monitoring', data: r.soilMonitoring },
+    { title: 'Weather Intelligence', data: r.weatherIntelligence },
+    { title: 'Irrigation Optimizer', data: r.irrigationOptimization },
+    { title: 'Crop Health', data: r.cropHealth },
+    { title: 'Fertilizer Advisor', data: r.fertilizerRecommendation },
+    { title: 'Decision Coordinator', data: r.decisionCoordinator }
+  ];
+
+  grid.innerHTML = cards.map((c) => {
+    const d = c.data || {};
+    const st = d.status || 'NOMINAL';
+    const cls = (st === 'ALERT' || st === 'FAULT' || st === 'BLOCKED')
+      ? 'pill-red'
+      : (st === 'WARNING' || st === 'ADVISORY' || st === 'PENDING_APPROVAL' || st === 'ACTION_RECOMMENDED' || st === 'CONSERVATION_DELAY')
+        ? 'pill-amber'
+        : (st === 'EXECUTED')
+          ? 'pill-blue'
+          : 'pill-green';
+    return `
+      <div class="agent-mini-card">
+        <div class="agent-mini-head">
+          <b>${escapeHtml(c.title)}</b>
+          <span class="status-pill ${cls}">${escapeHtml(st)}</span>
+        </div>
+        <p>${escapeHtml(d.summary || 'Nominal')}</p>
+      </div>
+    `;
+  }).join('');
+
+  const coordPill = document.getElementById('coordinator-status-pill');
+  if (coordPill) {
+    coordPill.innerText = `${decision.primaryAction} (${(decision.confidenceScore * 100).toFixed(0)}%)`;
+  }
+}
+
+function updateRecommendationsUI(decision) {
+  if (!decision || !decision.agentReports) return;
+  const r = decision.agentReports;
+  const irr = r.irrigationOptimization || {};
+  const wth = r.weatherIntelligence || {};
+  const hlth = r.cropHealth || {};
+  const fert = r.fertilizerRecommendation || {};
+
+  document.getElementById('rec-irrigation').innerText = irr.summary || 'Moisture nominal.';
+  document.getElementById('rec-weather').innerText = wth.summary || 'Weather clear.';
+  document.getElementById('rec-health').innerText = hlth.suspectedCondition && hlth.suspectedCondition !== 'None'
+    ? `${hlth.suspectedCondition} (${hlth.riskLevel}) — ${hlth.actionRequired}`
+    : 'Low environmental fungal/heat risk.';
+  document.getElementById('rec-health-disclaimer').innerText =
+    hlth.diagnosticDisclaimer || 'Environmental sensor readings indicate risk only and do not confirm plant disease.';
+  document.getElementById('rec-fertilizer').innerText = fert.summary || 'NPK balanced.';
+
+  const badge = document.getElementById('rec-conflict-badge');
+  if (badge) {
+    badge.innerText = decision.conflictsResolved && decision.conflictsResolved.length
+      ? `Conflict Resolved: ${decision.conflictsResolved[0]}`
+      : 'No active goal conflicts';
   }
 }
 
@@ -79,7 +229,7 @@ function animateOodaPipeline(decision) {
     setTimeout(() => {
       stages.forEach((s) => s && s.classList.remove('active'));
       el.classList.add('active');
-    }, idx * 180);
+    }, idx * 160);
   });
 }
 
@@ -92,10 +242,11 @@ function updateRiskSummary(decision) {
 
 function updateTelemetryUI(data) {
   const profile = data.cropProfile || { minMoisture: 35, targetMoisture: 50, npkTarget: { nitrogen: 40, phosphorus: 25, potassium: 45 }, icon: '🌱' };
+  const fault = Boolean(data.sensorFault);
 
-  document.getElementById('val-soil-moisture').innerText = data.soilMoisture;
-  document.getElementById('val-ambient-temp').innerText = data.ambientTemp;
-  document.getElementById('val-humidity').innerText = data.humidity;
+  document.getElementById('val-soil-moisture').innerText = fault || data.soilMoisture === null ? 'ERR' : data.soilMoisture;
+  document.getElementById('val-ambient-temp').innerText = fault ? 'ERR' : data.ambientTemp;
+  document.getElementById('val-humidity').innerText = fault ? 'ERR' : data.humidity;
   document.getElementById('val-rain-prob').innerText = data.weatherForecast.rainProbability;
   document.getElementById('val-rain-hours').innerText = data.weatherForecast.hoursToRain;
 
@@ -105,10 +256,13 @@ function updateTelemetryUI(data) {
   document.getElementById('val-crop').innerText = data.cropType;
   document.getElementById('val-crop-target').innerText = `${profile.targetMoisture}% H2O (Min ${profile.minMoisture}%)`;
 
-  // Progress Bars
-  document.getElementById('bar-soil-moisture').style.width = `${Math.min(100, Math.max(0, data.soilMoisture))}%`;
-  document.getElementById('bar-ambient-temp').style.width = `${Math.min(100, Math.max(0, (data.ambientTemp / 50) * 100))}%`;
-  document.getElementById('bar-humidity').style.width = `${Math.min(100, Math.max(0, data.humidity))}%`;
+  const mSafe = typeof data.soilMoisture === 'number' ? data.soilMoisture : 0;
+  const tSafe = typeof data.ambientTemp === 'number' && data.ambientTemp > -20 ? data.ambientTemp : 0;
+  const hSafe = typeof data.humidity === 'number' && data.humidity <= 100 ? data.humidity : 0;
+
+  document.getElementById('bar-soil-moisture').style.width = `${Math.min(100, Math.max(0, mSafe))}%`;
+  document.getElementById('bar-ambient-temp').style.width = `${Math.min(100, Math.max(0, (tSafe / 50) * 100))}%`;
+  document.getElementById('bar-humidity').style.width = `${Math.min(100, Math.max(0, hSafe))}%`;
   document.getElementById('bar-rain-prob').style.width = `${Math.min(100, Math.max(0, data.weatherForecast.rainProbability))}%`;
   document.getElementById('bar-reservoir').style.width = `${Math.min(100, Math.max(0, data.waterReservoirLevel))}%`;
 
@@ -116,23 +270,45 @@ function updateTelemetryUI(data) {
   document.getElementById('bar-npk-p').style.width = `${Math.min(100, (data.npk.phosphorus / 60) * 100)}%`;
   document.getElementById('bar-npk-k').style.width = `${Math.min(100, (data.npk.potassium / 80) * 100)}%`;
 
-  // Impact & Reservoir Liters
-  document.getElementById('val-water-saved').innerText = data.totalWaterSavedLiters.toLocaleString();
+  document.getElementById('val-water-saved').innerText = (data.totalWaterSavedLiters || 0).toLocaleString();
+  document.getElementById('val-water-used-today').innerText = (data.todayWaterUsedLiters || 0).toLocaleString();
   document.getElementById('val-total-cycles').innerText = data.totalIrrigationCycles;
   document.getElementById('pill-reservoir-liters').innerText = `${Math.round(data.waterReservoirLevel * 50).toLocaleString()} / 5,000 L`;
   document.getElementById('last-update-time').innerText = 'Last updated: ' + new Date(data.timestamp).toLocaleTimeString();
 
-  // Crop-Aware Status Pills
-  const moistureLow = data.soilMoisture < profile.minMoisture;
-  const moistureSevere = data.soilMoisture < profile.minMoisture - 10;
-  updatePill(
-    'pill-soil-moisture',
-    moistureSevere ? 'Critical Drought' : moistureLow ? 'Below Crop Min' : 'Optimal',
-    moistureSevere ? 'pill-red' : moistureLow ? 'pill-amber' : 'pill-green'
-  );
+  // Emergency banner toggle
+  const estopBanner = document.getElementById('estop-banner');
+  const estopBtn = document.getElementById('btn-estop');
+  const resetBtn = document.getElementById('btn-estop-reset');
+  if (estopBanner) estopBanner.style.display = data.emergencyStopActive ? 'block' : 'none';
+  if (estopBtn) estopBtn.style.display = data.emergencyStopActive ? 'none' : 'inline-flex';
+  if (resetBtn) resetBtn.style.display = data.emergencyStopActive ? 'inline-flex' : 'none';
 
-  updatePill('pill-ambient-temp', data.ambientTemp > 33 ? 'Heat Stress' : 'Normal', data.ambientTemp > 33 ? 'pill-amber' : 'pill-blue');
-  updatePill('pill-humidity', data.humidity > 80 ? 'Spore Risk Damp' : 'Balanced', data.humidity > 80 ? 'pill-amber' : 'pill-green');
+  // Status Pills
+  if (fault) {
+    updatePill('pill-soil-moisture', 'SENSOR FAULT', 'pill-red');
+    updatePill('pill-ambient-temp', 'SENSOR FAULT', 'pill-red');
+    updatePill('pill-humidity', 'SENSOR FAULT', 'pill-red');
+    updatePill('pill-pest-status', 'FAULT', 'pill-red');
+  } else {
+    const moistureLow = mSafe < profile.minMoisture;
+    const moistureSevere = mSafe < profile.minMoisture - 10;
+    updatePill(
+      'pill-soil-moisture',
+      moistureSevere ? 'Critical Drought' : moistureLow ? 'Below Crop Min' : 'Optimal',
+      moistureSevere ? 'pill-red' : moistureLow ? 'pill-amber' : 'pill-green'
+    );
+    updatePill('pill-ambient-temp', tSafe >= (profile.heatStressTemp || 34) ? 'Heat Stress' : 'Normal', tSafe >= (profile.heatStressTemp || 34) ? 'pill-amber' : 'pill-blue');
+    updatePill('pill-humidity', hSafe > 80 ? 'Spore Risk Damp' : 'Balanced', hSafe > 80 ? 'pill-amber' : 'pill-green');
+
+    const pestHigh = data.pestRiskIndex.includes('HIGH');
+    const pestElev = data.pestRiskIndex.includes('ELEVATED');
+    updatePill(
+      'pill-pest-status',
+      pestHigh ? 'RISK ALERT' : pestElev ? 'Watch' : 'Safe',
+      pestHigh ? 'pill-red' : pestElev ? 'pill-amber' : 'pill-green'
+    );
+  }
 
   const rainImminent = data.weatherForecast.rainProbability >= 70 && data.weatherForecast.hoursToRain <= 3;
   updatePill('pill-rain', rainImminent ? 'Incoming Storm' : data.weatherForecast.condition, rainImminent ? 'pill-amber' : 'pill-green');
@@ -141,23 +317,13 @@ function updateTelemetryUI(data) {
     data.npk.nitrogen < profile.npkTarget.nitrogen - 8 ||
     data.npk.phosphorus < profile.npkTarget.phosphorus - 6 ||
     data.npk.potassium < profile.npkTarget.potassium - 8;
-  updatePill('pill-npk', npkLow ? 'Depleted (Dose Needed)' : 'Nutrient Rich', npkLow ? 'pill-red' : 'pill-green');
+  updatePill('pill-npk', npkLow ? 'Depleted (Approval Needed)' : 'Nutrient Rich', npkLow ? 'pill-red' : 'pill-green');
 
-  const pestHigh = data.pestRiskIndex.includes('HIGH');
-  const pestElev = data.pestRiskIndex.includes('ELEVATED');
-  updatePill(
-    'pill-pest-status',
-    pestHigh ? 'CRITICAL ALERT' : pestElev ? 'Watch' : 'Safe',
-    pestHigh ? 'pill-red' : pestElev ? 'pill-amber' : 'pill-green'
-  );
-
-  // Actuator states
   updatePill('status-pump', data.pumpStatus, data.pumpStatus === 'ON' ? 'pill-red' : 'pill-green');
   updatePill('status-valve', data.valveStatus, data.valveStatus.includes('OPEN') ? 'pill-amber' : 'pill-green');
   updatePill('status-fertigation', data.fertigationPump, data.fertigationPump === 'ON' ? 'pill-purple' : 'pill-green');
   updatePill('status-bioshield', data.bioShieldStatus || 'STANDBY', data.bioShieldStatus === 'ACTIVE' ? 'pill-amber' : 'pill-green');
 
-  // Highlight active crop & scenario buttons
   document.querySelectorAll('.btn-crop').forEach((btn) => {
     btn.classList.toggle('active', btn.innerText.includes(data.cropType.split(' ')[0]));
   });
@@ -169,9 +335,9 @@ function updateTelemetryUI(data) {
 function updateDigitalTwin(data) {
   const profile = data.cropProfile || { minMoisture: 35, targetMoisture: 50, icon: '🌱' };
   const zones = data.zones || [];
-  const zA = zones[0] || { moisture: data.soilMoisture };
-  const zB = zones[1] || { moisture: data.soilMoisture };
-  const zC = zones[2] || { moisture: data.soilMoisture };
+  const zA = zones[0] || { moisture: data.soilMoisture || 0 };
+  const zB = zones[1] || { moisture: data.soilMoisture || 0 };
+  const zC = zones[2] || { moisture: data.soilMoisture || 0 };
 
   const soilColor = (m) => (m < profile.minMoisture - 8 ? '#78350f' : m < profile.minMoisture ? '#854d0e' : '#14532d');
 
@@ -179,35 +345,31 @@ function updateDigitalTwin(data) {
   document.getElementById('svg-zone-b-soil').setAttribute('fill', soilColor(zB.moisture));
   document.getElementById('svg-zone-c-soil').setAttribute('fill', soilColor(zC.moisture));
 
-  document.getElementById('svg-zone-a-moist').textContent = `${zA.moisture}%`;
-  document.getElementById('svg-zone-b-moist').textContent = `${zB.moisture}%`;
-  document.getElementById('svg-zone-c-moist').textContent = `${zC.moisture}%`;
+  document.getElementById('svg-zone-a-moist').textContent = data.sensorFault ? 'ERR' : `${zA.moisture}%`;
+  document.getElementById('svg-zone-b-moist').textContent = data.sensorFault ? 'ERR' : `${zB.moisture}%`;
+  document.getElementById('svg-zone-c-moist').textContent = data.sensorFault ? 'ERR' : `${zC.moisture}%`;
 
   const icon = profile.icon || '🌱';
   document.getElementById('svg-crop-icon-a').textContent = icon;
   document.getElementById('svg-crop-icon-b').textContent = icon;
   document.getElementById('svg-crop-icon-c').textContent = icon;
 
-  // Pump / Drip / Pipe animations
   const pumpOn = data.pumpStatus === 'ON';
   document.getElementById('svg-drip-anim').style.display = pumpOn ? 'block' : 'none';
   document.getElementById('svg-main-pipe').setAttribute('stroke', pumpOn ? '#38bdf8' : '#334155');
-  document.getElementById('svg-zone-a-status').textContent = pumpOn ? 'IRRIGATING' : 'VALVE CLOSED';
+  document.getElementById('svg-zone-a-status').textContent = pumpOn ? 'IRRIGATING (SIM)' : 'VALVE CLOSED';
   document.getElementById('svg-zone-a-status').setAttribute('fill', pumpOn ? '#38bdf8' : '#9ca3af');
 
-  // BioShield animation
   const bioOn = data.bioShieldStatus === 'ACTIVE';
   document.getElementById('svg-bioshield-ring').style.display = bioOn ? 'block' : 'none';
   document.getElementById('svg-zone-b-status').textContent = bioOn ? 'SHIELD ACTIVE' : 'BIO: STANDBY';
   document.getElementById('svg-zone-b-status').setAttribute('fill', bioOn ? '#fbbf24' : '#9ca3af');
 
-  // Fertigation animation
   const fertOn = data.fertigationPump === 'ON';
   document.getElementById('svg-fert-anim').style.display = fertOn ? 'block' : 'none';
   document.getElementById('svg-zone-c-status').textContent = fertOn ? 'DOSING NPK' : 'INJECTOR OFF';
   document.getElementById('svg-zone-c-status').setAttribute('fill', fertOn ? '#c084fc' : '#9ca3af');
 
-  // Storm vs Sun Radar
   const storm = data.weatherForecast.rainProbability >= 70 && data.weatherForecast.hoursToRain <= 3;
   document.getElementById('svg-storm-group').style.display = storm ? 'block' : 'none';
   document.getElementById('svg-sun-group').style.display = storm ? 'none' : 'block';
@@ -215,7 +377,6 @@ function updateDigitalTwin(data) {
     ? `⛈️ Rain in ${data.weatherForecast.hoursToRain}h (${data.weatherForecast.rainProbability}%)`
     : `☀️ ${data.weatherForecast.condition}`;
 
-  // Reservoir Tank Fill
   const maxTankH = 160;
   const tankH = Math.max(8, (data.waterReservoirLevel / 100) * maxTankH);
   const tankY = 44 + (maxTankH - tankH);
@@ -235,8 +396,6 @@ function drawTelemetryChart(data) {
   const plotH = h - pad.top - pad.bottom;
 
   ctx.clearRect(0, 0, w, h);
-
-  // Grid lines (0% - 100%)
   ctx.strokeStyle = 'rgba(255,255,255,0.07)';
   ctx.fillStyle = '#9ca3af';
   ctx.font = '10px Outfit, sans-serif';
@@ -251,7 +410,6 @@ function drawTelemetryChart(data) {
     ctx.fillText(`${pct}`, 6, y + 3);
   }
 
-  // Target moisture dashed line
   const targetMoisture = data.cropProfile?.targetMoisture || 50;
   const targetY = pad.top + plotH - (targetMoisture / 100) * plotH;
   ctx.save();
@@ -286,7 +444,6 @@ function drawTelemetryChart(data) {
   drawSeries('ambientTemp', '#f59e0b', 50);
   drawSeries('soilMoisture', '#10b981', 100);
 
-  // Action markers
   history.forEach((pt, idx) => {
     if (!pt.eventMarker || pt.eventMarker === 'INIT') return;
     const x = pad.left + (idx / Math.max(1, history.length - 1)) * plotW;
@@ -303,6 +460,12 @@ function updateModeAndApprovalUI(status) {
   if (autoBtn && hitlBtn) {
     autoBtn.classList.toggle('active', status.mode === 'autonomous');
     hitlBtn.classList.toggle('active', status.mode === 'hitl');
+  }
+
+  const fbScaleEl = document.getElementById('val-feedback-scale');
+  if (fbScaleEl && status.feedback && latestState.telemetry) {
+    const scale = status.feedback.irrigationScaleByCrop?.[latestState.telemetry.cropType] || 1.0;
+    fbScaleEl.innerText = `${Number(scale).toFixed(2)}x`;
   }
 
   const banner = document.getElementById('hitl-banner');
@@ -339,7 +502,7 @@ function updateLogsUI(logs) {
       <div class="log-entry">
         <span class="log-time">[${new Date().toLocaleTimeString()}]</span>
         <span class="log-action">AGENT READY</span>
-        <div class="log-step">No active agent memory logs. Trigger a cycle or inject a scenario to watch perception &amp; reasoning.</div>
+        <div class="log-step">No active agent decision logs. Trigger a cycle or inject a scenario.</div>
       </div>
     `;
     return;
@@ -349,7 +512,7 @@ function updateLogsUI(logs) {
     const timeStr = new Date(log.timestamp).toLocaleTimeString();
     const statusClass =
       log.executionStatus === 'AWAITING_APPROVAL' ? 'pill-amber' :
-      log.executionStatus === 'REJECTED_BY_OPERATOR' ? 'pill-red' :
+      log.executionStatus === 'REJECTED_BY_OPERATOR' || String(log.executionStatus).includes('BLOCK') || String(log.executionStatus).includes('FAULT') || String(log.executionStatus).includes('EMERGENCY') ? 'pill-red' :
       log.executionStatus === 'MONITORING' ? 'pill-blue' : 'pill-green';
 
     const stepsHtml = (log.reasoningSteps || []).map((step) => `<div class="log-step">${escapeHtml(step)}</div>`).join('');
@@ -376,7 +539,7 @@ function updateLogsUI(logs) {
           <span class="log-time">[${timeStr}]</span>
           <span class="log-action">ACTION: ${escapeHtml(log.primaryAction)}</span>
           <span class="status-pill ${statusClass}">${escapeHtml(log.executionStatus || 'EXECUTED')}</span>
-          <span style="font-size: 11px; color: var(--text-muted);">Confidence: ${(log.confidenceScore * 100).toFixed(0)}%</span>
+          <span style="font-size: 11px; color: var(--text-muted);">Source: ${escapeHtml(log.source || 'node-red')} | Conf: ${(log.confidenceScore * 100).toFixed(0)}%</span>
         </div>
         <div class="tool-badges-row">${toolsHtml}</div>
         ${expandedHtml}
@@ -396,6 +559,7 @@ function toggleWhatIfLab() {
 }
 
 function syncSlidersWithTelemetry(data) {
+  if (data.sensorFault) return;
   const setSlider = (id, lblId, val, suffix) => {
     const s = document.getElementById(id);
     const l = document.getElementById(lblId);
@@ -487,6 +651,42 @@ async function triggerAgentCycle() {
   }
 }
 
+async function triggerN8nSync() {
+  try {
+    await fetch('/api/n8n/telemetry', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: 'dashboard-n8n-sync' })
+    });
+    refreshN8nStatus();
+    fetchInitialState();
+  } catch (err) {
+    console.error('Failed n8n sync:', err);
+  }
+}
+
+async function triggerEmergencyStop() {
+  try {
+    const res = await fetch('/api/safety/emergency-stop', { method: 'POST' });
+    const data = await res.json();
+    applyFullState({ telemetry: data.telemetry });
+    fetchInitialState();
+  } catch (err) {
+    console.error('Failed emergency stop:', err);
+  }
+}
+
+async function resetEmergencyStop() {
+  try {
+    const res = await fetch('/api/safety/reset', { method: 'POST' });
+    const data = await res.json();
+    applyFullState({ telemetry: data.telemetry });
+    fetchInitialState();
+  } catch (err) {
+    console.error('Failed emergency reset:', err);
+  }
+}
+
 async function setAgentMode(mode) {
   try {
     const res = await fetch('/api/mode', {
@@ -503,10 +703,10 @@ async function setAgentMode(mode) {
 
 async function resolveApproval(approved) {
   try {
-    const res = await fetch('/api/agent/approve', {
+    const res = await fetch('/api/n8n/approval', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ approved })
+      body: JSON.stringify({ approved, note: 'Dashboard operator decision' })
     });
     const data = await res.json();
     applyFullState({ telemetry: data.telemetry });
@@ -562,6 +762,6 @@ function handleCopilotSubmit(event) {
   askCopilot(q);
 }
 
-// Initialize Dashboard with SSE + Fallback Initial Fetch
+// Initialize Dashboard
 fetchInitialState();
 connectSSE();

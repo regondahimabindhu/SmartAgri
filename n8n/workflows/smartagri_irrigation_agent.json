@@ -1,0 +1,48 @@
+{
+  "name": "SmartAgri - 03 Irrigation Optimization Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartagri-irrigation-agent",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "irr-webhook",
+      "name": "Webhook (Irrigation Agent)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 260],
+      "webhookId": "smartagri-irrigation-agent"
+    },
+    {
+      "parameters": {
+        "jsCode": "const t = ($input.first().json.body || $input.first().json).telemetry || $input.first().json;\nconst targets = { 'Tomato (Flowering Stage)': [35, 50, 90], 'Paddy Rice (Submerged)': [60, 75, 120], 'Wheat (Tillering Stage)': [25, 40, 75], 'Lettuce (Vegetative)': [45, 60, 70] };\nconst [minM, targetM, maxDur] = targets[t.cropType] || [35, 50, 90];\nconst moisture = Number(t.soilMoisture);\nconst deficitPct = Math.max(0, targetM - moisture);\nconst litersNeeded = Math.round(deficitPct * 18.5);\nconst durationSec = Math.min(maxDur, Math.max(10, Math.round(litersNeeded * 0.22)));\nlet action = 'IDLE';\nif (moisture < minM) action = 'START_IRRIGATION';\nelse if (moisture >= targetM && t.pumpStatus === 'ON') action = 'STOP_IRRIGATION';\nreturn [{ json: { agent: 'Irrigation Optimization Agent', action, deficitPct, litersNeeded, durationSec, pulsed: Number(t.ambientTemp) >= 34 } }];"
+      },
+      "id": "irr-calc",
+      "name": "Compute Water & Duration Limits",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 260]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "irr-resp",
+      "name": "Respond Irrigation Plan",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [740, 260]
+    }
+  ],
+  "connections": {
+    "Webhook (Irrigation Agent)": { "main": [[{ "node": "Compute Water & Duration Limits", "type": "main", "index": 0 }]] },
+    "Compute Water & Duration Limits": { "main": [[{ "node": "Respond Irrigation Plan", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "SmartAgri" }]
+}

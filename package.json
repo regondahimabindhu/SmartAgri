@@ -1,12 +1,20 @@
 {
   "name": "smartagri",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "2.0.0",
+  "description": "SmartAgri: Agentic AI + Node-RED + n8n Autonomous Precision Agriculture Framework",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node test/verify.js"
   },
-  "keywords": [],
+  "keywords": [
+    "smart-agriculture",
+    "agentic-ai",
+    "node-red",
+    "n8n",
+    "iot"
+  ],
   "author": "",
   "license": "ISC",
   "type": "commonjs",

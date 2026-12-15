@@ -1,0 +1,62 @@
+{
+  "name": "SmartAgri - 04 Weather Intelligence Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartagri-weather-intelligence",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wth-webhook",
+      "name": "Webhook (Weather Intelligence)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 260],
+      "webhookId": "smartagri-weather-intelligence"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.openweathermap.org/data/2.5/forecast?lat=' + ($env.FARM_LAT || '34.0922') + '&lon=' + ($env.FARM_LON || '-116.2432') + '&units=metric&cnt=2&appid=' + ($env.OPENWEATHER_API_KEY || '') }}",
+        "options": { "timeout": 4000 }
+      },
+      "id": "wth-api",
+      "name": "Fetch OpenWeather Forecast",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "continueOnFail": true,
+      "position": [460, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const orig = ($('Webhook (Weather Intelligence)').first().json.body || $('Webhook (Weather Intelligence)').first().json).telemetry || {};\nconst api = $input.first().json;\nlet rainProb = Number(orig.weatherForecast?.rainProbability || 0);\nlet hoursToRain = Number(orig.weatherForecast?.hoursToRain || 12);\nlet source = 'Telemetry Radar Fallback';\nif (api && Array.isArray(api.list) && api.list[0]) {\n  rainProb = Math.round((api.list[0].pop || 0) * 100);\n  hoursToRain = rainProb >= 50 ? 3 : 12;\n  source = 'OpenWeatherMap API';\n}\nconst rainIncoming = rainProb >= 70 && hoursToRain <= 3;\nreturn [{ json: { agent: 'Weather Intelligence Agent', rainIncoming, rainProbability: rainProb, hoursToRain, source, recommendation: rainIncoming ? 'DEFER_IRRIGATION_FOR_RAIN' : 'CLEAR' } }];"
+      },
+      "id": "wth-eval",
+      "name": "Evaluate Rainfall Risk",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 260]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "wth-resp",
+      "name": "Respond Weather Intel",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 260]
+    }
+  ],
+  "connections": {
+    "Webhook (Weather Intelligence)": { "main": [[{ "node": "Fetch OpenWeather Forecast", "type": "main", "index": 0 }]] },
+    "Fetch OpenWeather Forecast": { "main": [[{ "node": "Evaluate Rainfall Risk", "type": "main", "index": 0 }]] },
+    "Evaluate Rainfall Risk": { "main": [[{ "node": "Respond Weather Intel", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "SmartAgri" }]
+}

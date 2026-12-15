@@ -1,0 +1,111 @@
+{
+  "name": "SmartAgri - 01 Sensor Ingestion",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartagri-sensor-ingestion",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "ing-webhook",
+      "name": "Webhook (From Node-RED)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "smartagri-sensor-ingestion"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst t = body.telemetry || body;\nconst valid = !t.sensorFault && typeof t.soilMoisture === 'number' && typeof t.ambientTemp === 'number' && typeof t.humidity === 'number' && t.humidity <= 100 && t.ambientTemp > -10;\nreturn [{ json: { valid, source: body.source || 'node-red', timestamp: new Date().toISOString(), telemetry: t } }];"
+      },
+      "id": "ing-validate",
+      "name": "Validate Telemetry Schema",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.valid }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "ing-if",
+      "name": "Telemetry Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.N8N_BASE_URL || 'http://localhost:5678') + '/webhook/smartagri-ai-orchestrator' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "ing-forward-orch",
+      "name": "Trigger AI Orchestrator",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "continueOnFail": true,
+      "position": [940, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SMARTAGRI_BASE_URL || 'http://localhost:3000') + '/api/n8n/decision' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.SMARTAGRI_API_KEY || '' }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { primaryAction: 'IDLE', workflowName: 'smartagri_sensor_ingestion', summary: 'Invalid or missing sensor telemetry detected by n8n ingestion guard. Safe hold enforced.', reasoningSteps: ['n8n Ingestion Guard flagged corrupt telemetry; automated actuation blocked.'] } }}",
+        "options": { "timeout": 5000 }
+      },
+      "id": "ing-fault-hold",
+      "name": "Safe Hold on Sensor Fault",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "continueOnFail": true,
+      "position": [940, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { accepted: true, status: $json.valid === false ? 'SAFE_HOLD' : 'ORCHESTRATED', timestamp: new Date().toISOString() } }}",
+        "options": {}
+      },
+      "id": "ing-respond",
+      "name": "Respond to Node-RED",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1180, 300]
+    }
+  ],
+  "connections": {
+    "Webhook (From Node-RED)": { "main": [[{ "node": "Validate Telemetry Schema", "type": "main", "index": 0 }]] },
+    "Validate Telemetry Schema": { "main": [[{ "node": "Telemetry Valid?", "type": "main", "index": 0 }]] },
+    "Telemetry Valid?": {
+      "main": [
+        [{ "node": "Trigger AI Orchestrator", "type": "main", "index": 0 }],
+        [{ "node": "Safe Hold on Sensor Fault", "type": "main", "index": 0 }]
+      ]
+    },
+    "Trigger AI Orchestrator": { "main": [[{ "node": "Respond to Node-RED", "type": "main", "index": 0 }]] },
+    "Safe Hold on Sensor Fault": { "main": [[{ "node": "Respond to Node-RED", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "SmartAgri" }]
+}

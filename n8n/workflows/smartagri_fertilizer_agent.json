@@ -1,0 +1,48 @@
+{
+  "name": "SmartAgri - 06 Fertilizer Recommendation Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartagri-fertilizer-agent",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "fert-webhook",
+      "name": "Webhook (Fertilizer Agent)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 260],
+      "webhookId": "smartagri-fertilizer-agent"
+    },
+    {
+      "parameters": {
+        "jsCode": "const t = ($input.first().json.body || $input.first().json).telemetry || $input.first().json;\nconst npk = t.npk || { nitrogen: 45, phosphorus: 30, potassium: 50 };\nconst target = { nitrogen: 40, phosphorus: 25, potassium: 45 };\nconst defN = Math.max(0, target.nitrogen - Number(npk.nitrogen));\nconst defP = Math.max(0, target.phosphorus - Number(npk.phosphorus));\nconst defK = Math.max(0, target.potassium - Number(npk.potassium));\nconst needsFertigation = Number(npk.nitrogen) < target.nitrogen - 8 || Number(npk.phosphorus) < target.phosphorus - 6 || Number(npk.potassium) < target.potassium - 8;\nconst recipe = {\n  nitrogenDoseGrams: Math.min(150, defN * 5),\n  phosphorusDoseGrams: Math.min(90, defP * 3),\n  potassiumDoseGrams: Math.min(120, defK * 4)\n};\nreturn [{ json: { agent: 'Fertilizer Recommendation Agent', needsFertigation, requiresApproval: true, recipe } }];"
+      },
+      "id": "fert-calc",
+      "name": "Calculate Validated NPK Dose",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 260]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "fert-resp",
+      "name": "Respond Fertilizer Plan",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [740, 260]
+    }
+  ],
+  "connections": {
+    "Webhook (Fertilizer Agent)": { "main": [[{ "node": "Calculate Validated NPK Dose", "type": "main", "index": 0 }]] },
+    "Calculate Validated NPK Dose": { "main": [[{ "node": "Respond Fertilizer Plan", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "SmartAgri" }]
+}

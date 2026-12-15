@@ -1,0 +1,106 @@
+{
+  "name": "SmartAgri - 07 Human Approval Gate",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartagri-human-approval",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "hitl-webhook",
+      "name": "Webhook (Approval Callback)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 260],
+      "webhookId": "smartagri-human-approval"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ ($json.body || $json).approved }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "hitl-if",
+      "name": "Operator Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [460, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SMARTAGRI_BASE_URL || 'http://localhost:3000') + '/api/n8n/approval' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.SMARTAGRI_API_KEY || '' }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { approved: true, note: 'Approved via n8n HITL workflow' } }}",
+        "options": { "timeout": 5000 }
+      },
+      "id": "hitl-approve-api",
+      "name": "Confirm Approval & Execute via Node-RED",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "continueOnFail": true,
+      "position": [720, 180]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SMARTAGRI_BASE_URL || 'http://localhost:3000') + '/api/n8n/approval' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.SMARTAGRI_API_KEY || '' }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { approved: false, note: 'Rejected via n8n HITL workflow' } }}",
+        "options": { "timeout": 5000 }
+      },
+      "id": "hitl-reject-api",
+      "name": "Record Rejection",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "continueOnFail": true,
+      "position": [720, 340]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "hitl-resp",
+      "name": "Respond Approval Status",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [980, 260]
+    }
+  ],
+  "connections": {
+    "Webhook (Approval Callback)": { "main": [[{ "node": "Operator Approved?", "type": "main", "index": 0 }]] },
+    "Operator Approved?": {
+      "main": [
+        [{ "node": "Confirm Approval & Execute via Node-RED", "type": "main", "index": 0 }],
+        [{ "node": "Record Rejection", "type": "main", "index": 0 }]
+      ]
+    },
+    "Confirm Approval & Execute via Node-RED": { "main": [[{ "node": "Respond Approval Status", "type": "main", "index": 0 }]] },
+    "Record Rejection": { "main": [[{ "node": "Respond Approval Status", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "SmartAgri" }]
+}

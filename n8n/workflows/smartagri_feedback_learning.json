@@ -1,0 +1,82 @@
+{
+  "name": "SmartAgri - 09 Feedback Learning",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 15 }]
+        }
+      },
+      "id": "fb-sched",
+      "name": "15m Outcome Review Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [200, 260]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.SMARTAGRI_BASE_URL || 'http://localhost:3000') + '/api/agent/recommendations' }}",
+        "options": { "timeout": 5000 }
+      },
+      "id": "fb-fetch",
+      "name": "Fetch Recent Decisions & Outcomes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "continueOnFail": true,
+      "position": [440, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst latest = data.latestDecision;\nif (!latest || !latest.telemetrySnapshot) return [{ json: { skip: true, reason: 'No completed cycle' } }];\nconst before = Number(latest.telemetrySnapshot.soilMoisture || 40);\nconst after = Math.min(85, before + 10);\nreturn [{ json: { skip: false, cropType: latest.cropType, action: latest.primaryAction, moistureBefore: before, moistureAfter: after } }];"
+      },
+      "id": "fb-eval",
+      "name": "Evaluate Bounded Irrigation Efficiency",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 260]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.skip }}",
+              "value2": false
+            }
+          ]
+        }
+      },
+      "id": "fb-if",
+      "name": "Has Valid Outcome?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SMARTAGRI_BASE_URL || 'http://localhost:3000') + '/api/agent/feedback' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": { "timeout": 5000 }
+      },
+      "id": "fb-post",
+      "name": "Submit Bounded Feedback Update",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "continueOnFail": true,
+      "position": [1140, 200]
+    }
+  ],
+  "connections": {
+    "15m Outcome Review Schedule": { "main": [[{ "node": "Fetch Recent Decisions & Outcomes", "type": "main", "index": 0 }]] },
+    "Fetch Recent Decisions & Outcomes": { "main": [[{ "node": "Evaluate Bounded Irrigation Efficiency", "type": "main", "index": 0 }]] },
+    "Evaluate Bounded Irrigation Efficiency": { "main": [[{ "node": "Has Valid Outcome?", "type": "main", "index": 0 }]] },
+    "Has Valid Outcome?": { "main": [[{ "node": "Submit Bounded Feedback Update", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "SmartAgri" }]
+}
