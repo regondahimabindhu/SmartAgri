@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agentic AI Framework for Precision Smart Agriculture</title>
+  <meta name="description" content="Node-RED Multi-Agent Autonomous Perception, Reasoning & Actuation Engine for Smart Precision Agriculture">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Fira+Code:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+  <!-- Top Navigation Header -->
+  <header class="header">
+    <div class="brand">
+      <div class="brand-icon">🌱</div>
+      <div class="brand-title">
+        <h1>Agentic AI Framework for Smart Agriculture</h1>
+        <p>Node-RED Multi-Agent Autonomous Perception, Reasoning &amp; Actuation Engine</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div class="status-indicator" id="sse-status-badge">
+        <div class="pulse-dot" id="sse-pulse-dot"></div>
+        <span id="sse-status-text">OODA Stream Live</span>
+      </div>
+
+      <div class="mode-switch" title="Switch between full Autonomous actuation and Human-in-the-Loop approval">
+        <button class="mode-btn active" id="mode-btn-auto" onclick="setAgentMode('autonomous')">🤖 Auto-Pilot</button>
+        <button class="mode-btn" id="mode-btn-hitl" onclick="setAgentMode('hitl')">🛡️ HITL Approval</button>
+      </div>
+
+      <button class="btn btn-primary" onclick="triggerAgentCycle()" id="btn-trigger-cycle">⚡ Run Cycle</button>
+      <a href="/api/export?format=csv" class="btn btn-secondary" title="Download OODA Audit CSV">📥 Export CSV</a>
+      <a href="/red" target="_blank" class="btn btn-nodered" id="btn-nodered-link">🔴 Node-RED</a>
+    </div>
+  </header>
+
+  <!-- Live 5-Stage OODA Pipeline Strip -->
+  <section class="ooda-strip-wrapper">
+    <div class="ooda-strip">
+      <div class="ooda-stage" id="ooda-step-1">
+        <span class="ooda-num">1</span>
+        <div>
+          <div class="ooda-name">Observe</div>
+          <div class="ooda-sub">IoT Telemetry &amp; Radar</div>
+        </div>
+      </div>
+      <div class="ooda-arrow">→</div>
+      <div class="ooda-stage" id="ooda-step-2">
+        <span class="ooda-num">2</span>
+        <div>
+          <div class="ooda-name">Orient</div>
+          <div class="ooda-sub">Crop Threshold Perception</div>
+        </div>
+      </div>
+      <div class="ooda-arrow">→</div>
+      <div class="ooda-stage" id="ooda-step-3">
+        <span class="ooda-num">3</span>
+        <div>
+          <div class="ooda-name">Decide</div>
+          <div class="ooda-sub">Tool Calling &amp; Conflict</div>
+        </div>
+      </div>
+      <div class="ooda-arrow">→</div>
+      <div class="ooda-stage" id="ooda-step-4">
+        <span class="ooda-num">4</span>
+        <div>
+          <div class="ooda-name">Act</div>
+          <div class="ooda-sub" id="ooda-act-sub">Relays / HITL Gate</div>
+        </div>
+      </div>
+      <div class="ooda-arrow">→</div>
+      <div class="ooda-stage" id="ooda-step-5">
+        <span class="ooda-num">5</span>
+        <div>
+          <div class="ooda-name">Reflect</div>
+          <div class="ooda-sub">Memory Audit Ledger</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Human-in-the-Loop Pending Approval Banner -->
+  <section class="hitl-banner-wrapper" id="hitl-banner" style="display: none;">
+    <div class="hitl-banner">
+      <div class="hitl-info">
+        <div class="hitl-badge">🛡️ HUMAN-IN-THE-LOOP APPROVAL REQUIRED</div>
+        <h3 id="hitl-title">Proposed Action: START_IRRIGATION</h3>
+        <p id="hitl-summary">Agent proposes irrigation based on soil deficit.</p>
+        <div class="hitl-plan" id="hitl-plan"></div>
+      </div>
+      <div class="hitl-actions">
+        <button class="btn btn-primary" onclick="resolveApproval(true)">✅ Approve &amp; Execute</button>
+        <button class="btn btn-danger" onclick="resolveApproval(false)">❌ Reject Action</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Grid Layout -->
+  <main class="container">
+
+    <!-- Left Column: Main Dashboard & Agent Logs -->
+    <div class="main-content">
+
+      <!-- Interactive Scenario, Crop Selector & Live What-If Sliders -->
+      <div class="card">
+        <div class="card-title">
+          <span>🧪 Field Environment Scenarios, Crops &amp; What-If Lab</span>
+          <button class="btn-small" onclick="toggleWhatIfLab()" id="btn-toggle-sliders">🎛️ Live Sensor Sliders</button>
+        </div>
+
+        <div class="control-row">
+          <div class="control-group">
+            <label class="control-label">Select Crop Target Profile:</label>
+            <div class="scenario-buttons">
+              <button class="btn-crop active" onclick="selectCrop('Tomato (Flowering Stage)')">🍅 Tomato (Flowering)</button>
+              <button class="btn-crop" onclick="selectCrop('Paddy Rice (Submerged)')">🌾 Paddy Rice</button>
+              <button class="btn-crop" onclick="selectCrop('Wheat (Tillering Stage)')">🍞 Wheat</button>
+              <button class="btn-crop" onclick="selectCrop('Lettuce (Vegetative)')">🥬 Lettuce</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-top: 14px;">
+          <label class="control-label">Inject Environmental Stress Scenario:</label>
+          <div class="scenario-buttons">
+            <button class="btn-scenario" data-scenario="normal" onclick="injectScenario('normal')">🔄 Normal Baseline</button>
+            <button class="btn-scenario" data-scenario="drought" onclick="injectScenario('drought')">🌵 Severe Drought</button>
+            <button class="btn-scenario" data-scenario="rain_approaching" onclick="injectScenario('rain_approaching')">🌧️ Low Moisture + Rainstorm</button>
+            <button class="btn-scenario" data-scenario="pest_outbreak" onclick="injectScenario('pest_outbreak')">🐛 Fungal Spore Threat</button>
+            <button class="btn-scenario" data-scenario="npk_deficiency" onclick="injectScenario('npk_deficiency')">🧪 NPK Deficiency</button>
+          </div>
+        </div>
+
+        <!-- Collapsible Live What-If Sliders -->
+        <div class="whatif-panel" id="whatif-panel" style="display: none;">
+          <div class="whatif-header">
+            <span>🎛️ Real-Time Sensor Injection Sliders (Triggers Instant OODA Cycle)</span>
+            <span style="font-size: 11px; color: var(--text-muted);">Drag any slider to test conflict resolution</span>
+          </div>
+          <div class="slider-grid">
+            <div class="slider-item">
+              <div class="slider-label"><span>Soil Moisture</span><strong id="lbl-slider-moisture">45%</strong></div>
+              <input type="range" id="slider-moisture" min="10" max="95" step="1" value="45" oninput="onSliderInput('soilMoisture', this.value, 'lbl-slider-moisture', '%')">
+            </div>
+            <div class="slider-item">
+              <div class="slider-label"><span>Ambient Temp</span><strong id="lbl-slider-temp">27°C</strong></div>
+              <input type="range" id="slider-temp" min="10" max="46" step="0.5" value="27" oninput="onSliderInput('ambientTemp', this.value, 'lbl-slider-temp', '°C')">
+            </div>
+            <div class="slider-item">
+              <div class="slider-label"><span>Relative Humidity</span><strong id="lbl-slider-humidity">64%</strong></div>
+              <input type="range" id="slider-humidity" min="20" max="98" step="1" value="64" oninput="onSliderInput('humidity', this.value, 'lbl-slider-humidity', '%')">
+            </div>
+            <div class="slider-item">
+              <div class="slider-label"><span>Rain Probability</span><strong id="lbl-slider-rain">15%</strong></div>
+              <input type="range" id="slider-rain" min="0" max="100" step="1" value="15" oninput="onSliderInput('rainProbability', this.value, 'lbl-slider-rain', '%')">
+            </div>
+            <div class="slider-item">
+              <div class="slider-label"><span>Hours To Rain</span><strong id="lbl-slider-hours">12h</strong></div>
+              <input type="range" id="slider-hours" min="1" max="48" step="1" value="12" oninput="onSliderInput('hoursToRain', this.value, 'lbl-slider-hours', 'h')">
+            </div>
+            <div class="slider-item">
+              <div class="slider-label"><span>Soil Nitrogen (N)</span><strong id="lbl-slider-n">45 mg/kg</strong></div>
+              <input type="range" id="slider-n" min="10" max="80" step="1" value="45" oninput="onSliderInput('nitrogen', this.value, 'lbl-slider-n', ' mg/kg')">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Digital Twin Farm Map & Real-Time Trend Chart -->
+      <div class="grid-2-equal">
+        <div class="card">
+          <div class="card-title">
+            <span>🛰️ Smart Farm Digital Twin (3-Zone Plot)</span>
+            <span class="status-pill pill-purple" id="twin-weather-badge">☀️ Partly Cloudy</span>
+          </div>
+          <div class="digital-twin-box">
+            <svg id="farm-twin-svg" viewBox="0 0 540 250" width="100%" height="230" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#0f172a"/>
+                  <stop offset="100%" stop-color="#1e293b"/>
+                </linearGradient>
+                <linearGradient id="tankWaterGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#38bdf8"/>
+                  <stop offset="100%" stop-color="#0284c7"/>
+                </linearGradient>
+              </defs>
+
+              <!-- Background Sky & Field Base -->
+              <rect x="0" y="0" width="540" height="250" rx="12" fill="url(#skyGrad)" />
+              <rect x="16" y="74" width="415" height="156" rx="10" fill="#111827" stroke="rgba(255,255,255,0.1)" />
+
+              <!-- Weather Radar Overlay -->
+              <g id="svg-sun-group">
+                <circle cx="48" cy="38" r="14" fill="#fbbf24" opacity="0.9" />
+                <circle cx="48" cy="38" r="21" fill="#fbbf24" opacity="0.18" />
+              </g>
+              <g id="svg-storm-group" style="display: none;">
+                <path d="M55 46 C42 46 34 38 36 28 C38 19 48 16 57 20 C63 13 76 14 82 22 C91 22 96 30 93 38 C91 44 85 46 77 46 Z" fill="#64748b" />
+                <line x1="48" y1="50" x2="42" y2="66" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 3" class="rain-streak" />
+                <line x1="65" y1="50" x2="59" y2="66" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 3" class="rain-streak" />
+                <line x1="82" y1="50" x2="76" y2="66" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 3" class="rain-streak" />
+                <text x="104" y="38" fill="#fbbf24" font-size="11" font-weight="700" font-family="Outfit, sans-serif">STORM RADAR ALERT</text>
+              </g>
+
+              <!-- Water Reservoir Tank (Right Side) -->
+              <g id="svg-reservoir">
+                <text x="488" y="32" text-anchor="middle" fill="#9ca3af" font-size="10" font-weight="700" font-family="Outfit, sans-serif">RESERVOIR</text>
+                <rect x="454" y="42" width="68" height="164" rx="8" fill="#0b1220" stroke="rgba(56,189,248,0.45)" stroke-width="1.5" />
+                <rect id="svg-tank-fill" x="456" y="68" width="64" height="136" rx="6" fill="url(#tankWaterGrad)" opacity="0.85" />
+                <text id="svg-tank-pct" x="488" y="224" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="700" font-family="Outfit, sans-serif">85%</text>
+              </g>
+
+              <!-- Main Supply Pipe from Reservoir -->
+              <path id="svg-main-pipe" d="M454 178 L420 178 L420 96 L32 96" fill="none" stroke="#334155" stroke-width="4" stroke-linecap="round" />
+
+              <!-- Zone A: Drip Irrigation Plot -->
+              <g id="svg-zone-a">
+                <rect id="svg-zone-a-soil" x="28" y="90" width="122" height="126" rx="8" fill="#14532d" fill-opacity="0.45" stroke="rgba(16,185,129,0.4)" stroke-width="1.5" />
+                <text x="89" y="110" text-anchor="middle" fill="#f3f4f6" font-size="11" font-weight="700" font-family="Outfit, sans-serif">ZONE A: DRIP</text>
+                <text id="svg-zone-a-moist" x="89" y="128" text-anchor="middle" fill="#34d399" font-size="14" font-weight="800" font-family="Outfit, sans-serif">45.0%</text>
+                <text x="89" y="160" text-anchor="middle" font-size="24" id="svg-crop-icon-a">🍅</text>
+                <g id="svg-drip-anim" style="display: none;">
+                  <circle cx="56" cy="186" r="3.5" fill="#38bdf8" class="drip-drop" />
+                  <circle cx="89" cy="186" r="3.5" fill="#38bdf8" class="drip-drop" />
+                  <circle cx="122" cy="186" r="3.5" fill="#38bdf8" class="drip-drop" />
+                </g>
+                <rect x="44" y="194" width="90" height="14" rx="7" fill="rgba(0,0,0,0.45)" />
+                <text id="svg-zone-a-status" x="89" y="204" text-anchor="middle" fill="#9ca3af" font-size="9" font-weight="700" font-family="Outfit, sans-serif">VALVE CLOSED</text>
+              </g>
+
+              <!-- Zone B: Canopy & Biosecurity -->
+              <g id="svg-zone-b">
+                <rect id="svg-zone-b-soil" x="162" y="90" width="122" height="126" rx="8" fill="#14532d" fill-opacity="0.45" stroke="rgba(59,130,246,0.4)" stroke-width="1.5" />
+                <text x="223" y="110" text-anchor="middle" fill="#f3f4f6" font-size="11" font-weight="700" font-family="Outfit, sans-serif">ZONE B: CANOPY</text>
+                <text id="svg-zone-b-moist" x="223" y="128" text-anchor="middle" fill="#60a5fa" font-size="14" font-weight="800" font-family="Outfit, sans-serif">47.4%</text>
+                <text x="223" y="160" text-anchor="middle" font-size="24" id="svg-crop-icon-b">🍅</text>
+                <circle id="svg-bioshield-ring" cx="223" cy="154" r="24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5 3" style="display: none;" class="shield-spin" />
+                <rect x="178" y="194" width="90" height="14" rx="7" fill="rgba(0,0,0,0.45)" />
+                <text id="svg-zone-b-status" x="223" y="204" text-anchor="middle" fill="#9ca3af" font-size="9" font-weight="700" font-family="Outfit, sans-serif">BIO: STANDBY</text>
+              </g>
+
+              <!-- Zone C: Fertigation Sector -->
+              <g id="svg-zone-c">
+                <rect id="svg-zone-c-soil" x="296" y="90" width="122" height="126" rx="8" fill="#14532d" fill-opacity="0.45" stroke="rgba(139,92,246,0.4)" stroke-width="1.5" />
+                <text x="357" y="110" text-anchor="middle" fill="#f3f4f6" font-size="11" font-weight="700" font-family="Outfit, sans-serif">ZONE C: NPK</text>
+                <text id="svg-zone-c-moist" x="357" y="128" text-anchor="middle" fill="#c084fc" font-size="14" font-weight="800" font-family="Outfit, sans-serif">43.2%</text>
+                <text x="357" y="160" text-anchor="middle" font-size="24" id="svg-crop-icon-c">🍅</text>
+                <g id="svg-fert-anim" style="display: none;">
+                  <circle cx="332" cy="184" r="3.5" fill="#c084fc" class="drip-drop" />
+                  <circle cx="357" cy="184" r="3.5" fill="#c084fc" class="drip-drop" />
+                  <circle cx="382" cy="184" r="3.5" fill="#c084fc" class="drip-drop" />
+                </g>
+                <rect x="312" y="194" width="90" height="14" rx="7" fill="rgba(0,0,0,0.45)" />
+                <text id="svg-zone-c-status" x="357" y="204" text-anchor="middle" fill="#9ca3af" font-size="9" font-weight="700" font-family="Outfit, sans-serif">INJECTOR OFF</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>📈 Live Telemetry &amp; Intervention Trend</span>
+            <div class="chart-legend">
+              <span class="leg-item"><i class="dot-green"></i>Moisture</span>
+              <span class="leg-item"><i class="dot-amber"></i>Temp</span>
+              <span class="leg-item"><i class="dot-blue"></i>Humidity</span>
+            </div>
+          </div>
+          <canvas id="telemetry-chart" width="520" height="225" class="trend-canvas"></canvas>
+        </div>
+      </div>
+
+      <!-- Real-time Sensor Telemetry Grid -->
+      <div class="card">
+        <div class="card-title">
+          <span>📡 IoT Field Telemetry &amp; Risk Matrix</span>
+          <span id="last-update-time" style="font-size: 12px; color: var(--text-muted);">Updated just now</span>
+        </div>
+
+        <div class="grid-4">
+          <div class="metric-box">
+            <div class="metric-label">Soil Moisture</div>
+            <div class="metric-value"><span id="val-soil-moisture">45.0</span><span class="metric-unit">%</span></div>
+            <div class="progress-bar-bg"><div class="progress-bar-fill fill-green" id="bar-soil-moisture" style="width: 45%;"></div></div>
+            <div class="status-pill pill-green" id="pill-soil-moisture">Optimal</div>
+          </div>
+
+          <div class="metric-box">
+            <div class="metric-label">Ambient Temp</div>
+            <div class="metric-value"><span id="val-ambient-temp">27.0</span><span class="metric-unit">°C</span></div>
+            <div class="progress-bar-bg"><div class="progress-bar-fill fill-blue" id="bar-ambient-temp" style="width: 54%;"></div></div>
+            <div class="status-pill pill-blue" id="pill-ambient-temp">Normal</div>
+          </div>
+
+          <div class="metric-box">
+            <div class="metric-label">Relative Humidity</div>
+            <div class="metric-value"><span id="val-humidity">64.0</span><span class="metric-unit">%</span></div>
+            <div class="progress-bar-bg"><div class="progress-bar-fill fill-purple" id="bar-humidity" style="width: 64%;"></div></div>
+            <div class="status-pill pill-green" id="pill-humidity">Balanced</div>
+          </div>
+
+          <div class="metric-box">
+            <div class="metric-label">Rain Forecast (<span id="val-rain-hours">12</span>h)</div>
+            <div class="metric-value"><span id="val-rain-prob">15</span><span class="metric-unit">%</span></div>
+            <div class="progress-bar-bg"><div class="progress-bar-fill fill-amber" id="bar-rain-prob" style="width: 15%;"></div></div>
+            <div class="status-pill pill-green" id="pill-rain">Partly Cloudy</div>
+          </div>
+        </div>
+
+        <div class="grid-4" style="margin-top: 16px;">
+          <div class="metric-box">
+            <div class="metric-label">Soil NPK (N-P-K)</div>
+            <div class="metric-value" style="font-size: 18px;"><span id="val-npk">45 / 30 / 50</span></div>
+            <div class="npk-bars-container">
+              <div class="npk-bar-item"><span class="npk-label">N</span><div class="progress-bar-bg"><div class="progress-bar-fill fill-green" id="bar-npk-n" style="width: 56%;"></div></div></div>
+              <div class="npk-bar-item"><span class="npk-label">P</span><div class="progress-bar-bg"><div class="progress-bar-fill fill-blue" id="bar-npk-p" style="width: 50%;"></div></div></div>
+              <div class="npk-bar-item"><span class="npk-label">K</span><div class="progress-bar-bg"><div class="progress-bar-fill fill-purple" id="bar-npk-k" style="width: 62%;"></div></div></div>
+            </div>
+            <div class="status-pill pill-green" id="pill-npk" style="margin-top: 6px;">Nutrient Rich</div>
+          </div>
+
+          <div class="metric-box">
+            <div class="metric-label">Biosecurity &amp; Pest Index</div>
+            <div class="metric-value" style="font-size: 16px;"><span id="val-pest">LOW</span></div>
+            <div style="font-size: 11px; color: var(--text-muted); margin-top: 10px;" id="val-risk-summary">Drought: 0% | Pest: 12%</div>
+            <div class="status-pill pill-green" id="pill-pest-status" style="margin-top: 8px;">Safe</div>
+          </div>
+
+          <div class="metric-box">
+            <div class="metric-label">Water Reservoir</div>
+            <div class="metric-value"><span id="val-reservoir">85</span><span class="metric-unit">%</span></div>
+            <div class="progress-bar-bg"><div class="progress-bar-fill fill-blue" id="bar-reservoir" style="width: 85%;"></div></div>
+            <div class="status-pill pill-blue" id="pill-reservoir-liters">4,250 / 5,000 L</div>
+          </div>
+
+          <div class="metric-box">
+            <div class="metric-label">Active Crop Target</div>
+            <div class="metric-value" style="font-size: 15px;"><span id="val-crop">Tomato (Flowering)</span></div>
+            <div style="font-size: 11px; color: var(--accent-green); margin-top: 10px;">Target: <span id="val-crop-target">50% H2O</span></div>
+            <div class="status-pill pill-purple" style="margin-top: 8px;">Dynamic Profile</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Agentic AI Reasoning & Thought Trace Log -->
+      <div class="card">
+        <div class="card-title">
+          <span>🧠 Node-RED Multi-Agent Thought Trace &amp; Tool Inspector</span>
+          <div>
+            <button class="btn-small" onclick="clearAgentMemory()">🗑️ Clear Logs</button>
+            <span style="font-size: 12px; color: var(--accent-green); margin-left: 8px;">Click any tool badge to inspect I/O</span>
+          </div>
+        </div>
+        <div class="reasoning-container" id="reasoning-logs">
+          <div class="log-entry">
+            <span class="log-time">[00:00:00]</span>
+            <span class="log-action">AGENT INITIALIZED</span>
+            <div class="log-step">Connecting to Node-RED telemetry pipeline...</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Right Column: Actuators, Copilot, Sustainability & Node-RED -->
+    <div class="sidebar">
+
+      <!-- Actuator Hardware Relays & Manual Override -->
+      <div class="card">
+        <div class="card-title">
+          <span>⚙️ Hardware Actuator Relays</span>
+        </div>
+        <div class="actuator-status">
+          <div>
+            <div style="font-weight: 600; font-size: 14px;">Drip Irrigation Pump</div>
+            <div style="font-size: 11px; color: var(--text-muted);">Main Field Water Line</div>
+          </div>
+          <span class="status-pill pill-green" id="status-pump">OFF</span>
+        </div>
+
+        <div class="actuator-status">
+          <div>
+            <div style="font-weight: 600; font-size: 14px;">Solenoid Valve Zone A</div>
+            <div style="font-size: 11px; color: var(--text-muted);">Precision Drip Line</div>
+          </div>
+          <span class="status-pill pill-green" id="status-valve">CLOSED</span>
+        </div>
+
+        <div class="actuator-status">
+          <div>
+            <div style="font-weight: 600; font-size: 14px;">Fertigation Injector</div>
+            <div style="font-size: 11px; color: var(--text-muted);">Zone C NPK Dosing</div>
+          </div>
+          <span class="status-pill pill-green" id="status-fertigation">OFF</span>
+        </div>
+
+        <div class="actuator-status">
+          <div>
+            <div style="font-weight: 600; font-size: 14px;">Bio-Fungicide Mist Shield</div>
+            <div style="font-size: 11px; color: var(--text-muted);">Zone B Pathogen Defense</div>
+          </div>
+          <span class="status-pill pill-green" id="status-bioshield">STANDBY</span>
+        </div>
+
+        <div style="margin-top: 16px; border-top: 1px solid var(--border-color); padding-top: 14px;">
+          <div style="font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 8px;">🛠️ Manual Actuator Override:</div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <button class="btn-manual" onclick="manualActuator('START_IRRIGATION')">▶️ Pump ON</button>
+            <button class="btn-manual" onclick="manualActuator('STOP_IRRIGATION')">⏹️ Pump OFF</button>
+            <button class="btn-manual" onclick="manualActuator('START_FERTIGATION')">🧪 Dose NPK</button>
+            <button class="btn-manual" onclick="manualActuator('STOP_FERTIGATION')">⏹️ Fert OFF</button>
+            <button class="btn-manual" onclick="manualActuator('TRIGGER_BIOSHIELD')">🛡️ Shield ON</button>
+            <button class="btn-manual" onclick="manualActuator('STOP_BIOSHIELD')">⏹️ Shield OFF</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- AgriAgent Copilot Chat -->
+      <div class="card">
+        <div class="card-title">
+          <span>💬 Ask AgriAgent Copilot</span>
+          <span class="status-pill pill-blue" id="copilot-source">Grounded AI</span>
+        </div>
+        <div class="copilot-chips">
+          <button class="chip-btn" onclick="askCopilot('Why did the agent choose this action?')">Why this action?</button>
+          <button class="chip-btn" onclick="askCopilot('How much water have we saved?')">Water saved?</button>
+          <button class="chip-btn" onclick="askCopilot('What is the pest and NPK status?')">Pest &amp; NPK check</button>
+        </div>
+        <div class="copilot-messages" id="copilot-messages">
+          <div class="copilot-msg bot">Ask me about any OODA decision, rain-conflict override, water savings, or crop health.</div>
+        </div>
+        <form class="copilot-form" onsubmit="handleCopilotSubmit(event)">
+          <input type="text" id="copilot-input" placeholder="Ask AgriAgent..." autocomplete="off">
+          <button type="submit" class="btn-small" style="padding: 8px 12px; color: #fff;">Ask</button>
+        </form>
+      </div>
+
+      <!-- Sustainability & Impact Ledger -->
+      <div class="card">
+        <div class="card-title">
+          <span>💧 Sustainability &amp; Efficiency</span>
+        </div>
+        <div style="margin-bottom: 14px;">
+          <div style="font-size: 12px; color: var(--text-muted);">Water Conserved via Rain Intelligence</div>
+          <div style="font-size: 26px; font-weight: 700; color: var(--accent-green);"><span id="val-water-saved">1,420</span> Liters</div>
+        </div>
+        <div>
+          <div style="font-size: 12px; color: var(--text-muted);">Total Automated Cycles Executed</div>
+          <div style="font-size: 20px; font-weight: 700; color: #fff;"><span id="val-total-cycles">34</span> Cycles</div>
+        </div>
+      </div>
+
+      <!-- Node-RED Flow Info -->
+      <div class="card">
+        <div class="card-title">
+          <span>🔴 Node-RED Multi-Agent Flow</span>
+        </div>
+        <p style="font-size: 13px; color: var(--text-muted); line-height: 1.5; margin-bottom: 12px;">
+          Executes 5 decoupled agentic nodes in Node-RED runtime synced over live SSE:
+        </p>
+        <ul class="nodered-list">
+          <li><b>1. Ingest IoT Telemetry</b> (5s Ticker)</li>
+          <li><b>2. Perception Agent Node</b> (Crop-Aware)</li>
+          <li><b>3. Reasoning &amp; Tool Agent</b> (Planner + HITL)</li>
+          <li><b>4. Actuation Switch Router</b> (5-Branch Relay)</li>
+          <li><b>5. Agent Memory Ledger</b> (Reflection)</li>
+        </ul>
+        <a href="/red" target="_blank" class="btn btn-nodered" style="width: 100%; margin-top: 16px; justify-content: center;">
+          Launch Node-RED Editor (/red)
+        </a>
+      </div>
+
+    </div>
+
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

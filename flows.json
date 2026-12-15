@@ -19,7 +19,7 @@
         "repeat": "5",
         "crontab": "",
         "once": true,
-        "onceDelay": 0.1,
+        "onceDelay": 0.5,
         "topic": "",
         "x": 130,
         "y": 120,
@@ -34,7 +34,7 @@
         "type": "function",
         "z": "tab_agri_agent_main",
         "name": "1. Ingest IoT Telemetry",
-        "func": "// Sensor Ingestion Node\n// Reads soil moisture, ambient temp, humidity, NPK, and weather API forecast\nconst simulator = global.get('simulator');\nif (simulator) {\n    msg.payload = simulator.getTelemetry();\n} else {\n    msg.payload = {\n        soilMoisture: 32,\n        soilTemp: 24.5,\n        ambientTemp: 28.0,\n        humidity: 68,\n        npk: { nitrogen: 45, phosphorus: 30, potassium: 50 },\n        weatherForecast: { rainProbability: 15, expectedRainfallMm: 0, hoursToRain: 12 },\n        timestamp: new Date().toISOString()\n    };\n}\nreturn msg;",
+        "func": "// Sensor Ingestion Node\n// Reads soil moisture, ambient temp, humidity, NPK, crop profile, and weather API forecast\nconst simulator = global.get('simulator');\nif (simulator) {\n    msg.payload = simulator.getTelemetry();\n} else {\n    msg.payload = {\n        cropType: 'Tomato (Flowering Stage)',\n        cropProfile: { minMoisture: 35, targetMoisture: 50, npkTarget: { nitrogen: 40, phosphorus: 25, potassium: 45 } },\n        soilMoisture: 32,\n        soilTemp: 24.5,\n        ambientTemp: 28.0,\n        humidity: 68,\n        npk: { nitrogen: 45, phosphorus: 30, potassium: 50 },\n        weatherForecast: { rainProbability: 15, expectedRainfallMm: 0, hoursToRain: 12 },\n        timestamp: new Date().toISOString()\n    };\n}\nreturn msg;",
         "outputs": 1,
         "noerr": 0,
         "initialize": "",
@@ -53,7 +53,7 @@
         "type": "function",
         "z": "tab_agri_agent_main",
         "name": "2. Perception Agent",
-        "func": "// Perception Agent Node\n// Analyzes raw telemetry into structured environmental risk signals\nconst t = msg.payload;\n\nmsg.perception = {\n    moistureDeficit: t.soilMoisture < 35,\n    severeDrought: t.soilMoisture < 25,\n    highHeat: t.ambientTemp > 34,\n    rainIncoming: t.weatherForecast.rainProbability >= 70 && t.weatherForecast.hoursToRain <= 3,\n    pestThreat: t.humidity > 80 && t.ambientTemp > 24,\n    npkDeficit: t.npk.nitrogen < 30 || t.npk.phosphorus < 20 || t.npk.potassium < 35\n};\n\nmsg.telemetry = t;\nreturn msg;",
+        "func": "// Perception Agent Node\n// Analyzes raw telemetry against dynamic crop profile thresholds\nconst t = msg.payload;\nconst profile = t.cropProfile || { minMoisture: 35, targetMoisture: 50, npkTarget: { nitrogen: 40, phosphorus: 25, potassium: 45 } };\n\nmsg.perception = {\n    moistureDeficit: t.soilMoisture < profile.minMoisture,\n    severeDrought: t.soilMoisture < (profile.minMoisture - 10),\n    highHeat: t.ambientTemp > 34,\n    rainIncoming: t.weatherForecast.rainProbability >= 70 && t.weatherForecast.hoursToRain <= 3,\n    pestThreat: t.humidity > 80 && t.ambientTemp >= 24 && t.ambientTemp <= 33,\n    npkDeficit: t.npk.nitrogen < (profile.npkTarget.nitrogen - 8) || t.npk.phosphorus < (profile.npkTarget.phosphorus - 6) || t.npk.potassium < (profile.npkTarget.potassium - 8)\n};\n\nmsg.telemetry = t;\nreturn msg;",
         "outputs": 1,
         "noerr": 0,
         "initialize": "",
@@ -72,7 +72,7 @@
         "type": "function",
         "z": "tab_agri_agent_main",
         "name": "3. Reasoning & Tool Calling Agent",
-        "func": "// Agentic AI Planner & Reasoning Engine\n// Evaluates perceptions, invokes tools, resolves goal conflicts, forms multi-step action plan\nconst engine = global.get('agenticEngine');\nconst simulator = global.get('simulator');\n\nlet decision;\nif (engine && msg.telemetry) {\n    decision = engine.processCycle(msg.telemetry);\n} else {\n    decision = {\n        primaryAction: 'IDLE',\n        reasoningSteps: ['Default idle state'],\n        actionPlan: ['Passive telemetry monitor']\n    };\n}\n\n// Perform actuation on simulator if present\nif (simulator && decision.primaryAction !== 'IDLE') {\n    simulator.applyActuation(decision.primaryAction);\n}\n\nmsg.payload = decision;\nreturn msg;",
+        "func": "// Agentic AI Planner & Reasoning Engine\n// Evaluates perceptions, invokes tools, resolves goal conflicts, respects HITL mode\nconst engine = global.get('agenticEngine');\nconst simulator = global.get('simulator');\n\nlet decision;\nif (engine && msg.telemetry) {\n    decision = engine.processCycle(msg.telemetry);\n} else {\n    decision = {\n        primaryAction: 'IDLE',\n        executionStatus: 'MONITORING',\n        reasoningSteps: ['Default idle state'],\n        actionPlan: ['Passive telemetry monitor']\n    };\n}\n\n// Perform actuation only when executionStatus is EXECUTED (not AWAITING_APPROVAL or MONITORING)\nif (simulator && decision.executionStatus === 'EXECUTED' && decision.primaryAction !== 'IDLE') {\n    simulator.applyActuation(decision.primaryAction, (decision.actionMeta && decision.actionMeta.durationSec) || 10, decision.actionMeta || {});\n} else if (simulator) {\n    simulator.emit('change', { type: 'tick', telemetry: msg.telemetry });\n}\n\nmsg.payload = decision;\nreturn msg;",
         "outputs": 1,
         "noerr": 0,
         "initialize": "",
@@ -107,6 +107,11 @@
             },
             {
                 "t": "eq",
+                "v": "TRIGGER_BIOSHIELD",
+                "vt": "str"
+            },
+            {
+                "t": "eq",
                 "v": "DELAY_IRRIGATION_RAIN",
                 "vt": "str"
             },
@@ -116,7 +121,7 @@
         ],
         "checkall": "true",
         "repair": false,
-        "outputs": 4,
+        "outputs": 5,
         "x": 670,
         "y": 240,
         "wires": [
@@ -125,6 +130,9 @@
             ],
             [
                 "node_fertigation_actuator"
+            ],
+            [
+                "node_bioshield_actuator"
             ],
             [
                 "node_rain_delay_logger"
@@ -139,14 +147,14 @@
         "type": "function",
         "z": "tab_agri_agent_main",
         "name": "Actuator: Irrigation Pump ON",
-        "func": "node.warn(`[AGENT ACTUATION] Triggering Irrigation Solenoid Valve Zone A & Drip Pump ON.`);\nreturn msg;",
+        "func": "node.warn(`[AGENT ACTUATION] (${msg.payload.executionStatus}) Irrigation Solenoid Valve Zone A & Drip Pump.`);\nreturn msg;",
         "outputs": 1,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 940,
-        "y": 180,
+        "x": 960,
+        "y": 150,
         "wires": [
             []
         ]
@@ -156,14 +164,31 @@
         "type": "function",
         "z": "tab_agri_agent_main",
         "name": "Actuator: Fertigation Injector ON",
-        "func": "node.warn(`[AGENT ACTUATION] Triggering NPK Fertigation Dosing Injector ON.`);\nreturn msg;",
+        "func": "node.warn(`[AGENT ACTUATION] (${msg.payload.executionStatus}) NPK Fertigation Dosing Injector Zone C.`);\nreturn msg;",
         "outputs": 1,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 950,
-        "y": 240,
+        "x": 970,
+        "y": 210,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "node_bioshield_actuator",
+        "type": "function",
+        "z": "tab_agri_agent_main",
+        "name": "Actuator: Bio-Fungicide Shield",
+        "func": "node.warn(`[AGENT BIOSECURITY] (${msg.payload.executionStatus}) Zone B Bio-Fungicide Mist Shield triggered.`);\nreturn msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 970,
+        "y": 270,
         "wires": [
             []
         ]
@@ -173,14 +198,14 @@
         "type": "function",
         "z": "tab_agri_agent_main",
         "name": "Actuator: Conservation Delay",
-        "func": "node.warn(`[AGENT CONSERVATION] Irrigation deferred due to 92% rain forecast. Saved ~250 Liters.`);\nreturn msg;",
+        "func": "node.warn(`[AGENT CONSERVATION] Irrigation deferred due to rain forecast. Water conserved.`);\nreturn msg;",
         "outputs": 1,
         "noerr": 0,
         "initialize": "",
         "finalize": "",
         "libs": [],
-        "x": 950,
-        "y": 300,
+        "x": 960,
+        "y": 330,
         "wires": [
             []
         ]
@@ -189,7 +214,7 @@
         "id": "node_idle_logger",
         "type": "debug",
         "z": "tab_agri_agent_main",
-        "name": "Debug Output (Idle)",
+        "name": "Debug Output (Idle / Stop)",
         "active": true,
         "tosidebar": true,
         "console": false,
@@ -198,8 +223,8 @@
         "targetType": "msg",
         "statusVal": "",
         "statusType": "auto",
-        "x": 920,
-        "y": 360,
+        "x": 960,
+        "y": 390,
         "wires": []
     },
     {
@@ -214,7 +239,7 @@
         "finalize": "",
         "libs": [],
         "x": 680,
-        "y": 340,
+        "y": 360,
         "wires": [
             []
         ]
