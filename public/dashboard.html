@@ -398,13 +398,15 @@
         </div>
       </div>
 
-      <!-- Persistent Decision History & Tool Inspector -->
+      <!-- Persistent Decision History, Tool Inspector & Safety Audit Log -->
       <div class="card">
         <div class="card-title">
-          <span>🧠 Persistent AI Decision History &amp; Tool Inspector</span>
-          <div>
+          <span>🧠 Persistent AI Decision History &amp; Audit Trail</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button class="btn-small" id="tab-btn-decisions" onclick="switchHistoryTab('decisions')" style="color:#fff;border-color:var(--accent-green);">Decisions</button>
+            <button class="btn-small" id="tab-btn-audit" onclick="switchHistoryTab('audit')">Safety Audit</button>
             <button class="btn-small" onclick="clearAgentMemory()">🗑️ Clear Decisions</button>
-            <span style="font-size: 12px; color: var(--accent-green); margin-left: 8px;" id="storage-backend-badge">SQLite Memory</span>
+            <span style="font-size: 12px; color: var(--accent-green);" id="storage-backend-badge">SQLite Memory</span>
           </div>
         </div>
         <div class="reasoning-container" id="reasoning-logs">
@@ -413,6 +415,9 @@
             <span class="log-action">AGENT INITIALIZED</span>
             <div class="log-step">Connecting to Node-RED &amp; n8n orchestration pipeline...</div>
           </div>
+        </div>
+        <div class="reasoning-container" id="audit-logs-container" style="display:none;">
+          <div class="log-entry"><div class="log-step">No safety audit entries recorded yet.</div></div>
         </div>
       </div>
 

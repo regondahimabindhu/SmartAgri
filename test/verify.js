@@ -134,7 +134,46 @@ async function run() {
     const patched = await patch('/api/telemetry', { soilMoisture: 52, ambientTemp: 25, humidity: 58, rainProbability: 10 });
     assert.strictEqual(patched.telemetry.soilMoisture, 52);
 
-    console.log('ALL 12 SMARTAGRI + NODE-RED + N8N INTEGRATION TESTS PASSED!');
+    // 13. Duplicate command guard + API key auth enforcement + export + SSE
+    const dup1 = await post('/api/n8n/decision', {
+      primaryAction: 'START_IRRIGATION',
+      actionMeta: { durationSec: 15 },
+      bypassDuplicateCheck: false
+    });
+    assert.strictEqual(dup1.decision.executionStatus, 'EXECUTED');
+    const dup2 = await post('/api/n8n/decision', {
+      primaryAction: 'START_IRRIGATION',
+      actionMeta: { durationSec: 15 },
+      bypassDuplicateCheck: false
+    });
+    assert.strictEqual(dup2.decision.executionStatus, 'DUPLICATE_COMMAND_SUPPRESSED');
+
+    process.env.SMARTAGRI_API_KEY = 'test-secret-key';
+    const unauthRes = await fetch(base + '/api/safety/emergency-stop', { method: 'POST' });
+    assert.strictEqual(unauthRes.status, 401, 'Expected 401 when SMARTAGRI_API_KEY is configured and missing');
+    const authRes = await fetch(base + '/api/safety/emergency-stop', {
+      method: 'POST',
+      headers: { 'x-api-key': 'test-secret-key' }
+    });
+    assert.strictEqual(authRes.status, 200);
+    await fetch(base + '/api/safety/reset', {
+      method: 'POST',
+      headers: { 'x-api-key': 'test-secret-key' }
+    });
+    delete process.env.SMARTAGRI_API_KEY;
+
+    const csv = await fetch(base + '/api/export?format=csv').then((r) => r.text());
+    assert(csv.includes('timestamp,cropType,primaryAction,executionStatus'), 'CSV header mismatch');
+
+    const sseCtrl = new AbortController();
+    const sseRes = await fetch(base + '/api/stream', { signal: sseCtrl.signal });
+    const reader = sseRes.body.getReader();
+    const firstChunk = await reader.read();
+    const sseText = new TextDecoder().decode(firstChunk.value);
+    assert(sseText.includes('event: state'), 'SSE stream must emit initial state');
+    sseCtrl.abort();
+
+    console.log('ALL 13 SMARTAGRI + NODE-RED + N8N INTEGRATION TESTS PASSED!');
   } finally {
     await RED.stop().catch(() => {});
     server.close();

@@ -61,50 +61,6 @@ const server = http.createServer(app);
 RED.init(server, settings);
 
 app.use(settings.httpAdminRoot, RED.httpAdmin);
-
-// Node-RED Validated Actuator Authority Bridge (before RED.httpNode for Express 5 compatibility)
-app.post('/api/nodered/actuate', (req, res) => {
-  const body = req.body || {};
-  const action = body.action || 'IDLE';
-  const meta = body.actionMeta || {};
-  const telemetry = simulator.getTelemetry({ record: false });
-
-  if (action !== 'EMERGENCY_STOP' && action !== 'CLEAR_EMERGENCY_STOP' && action !== 'STOP_IRRIGATION' && action !== 'STOP_FERTIGATION' && action !== 'STOP_BIOSHIELD') {
-    const v = decisionValidator.validateDecision({
-      primaryAction: action,
-      actionMeta: meta,
-      telemetry,
-      mode: 'autonomous',
-      bypassDuplicateCheck: Boolean(body.approvedByOperator)
-    });
-    if (v.blocked) {
-      return res.status(409).json({ executed: false, simulationMode: true, blockedReason: v.blockReason, validation: v });
-    }
-    if (v.requiresHumanApproval && !body.approvedByOperator) {
-      return res.status(202).json({ executed: false, simulationMode: true, awaitingApproval: true, validation: v });
-    }
-  }
-
-  const updated = simulator.applyActuation(action, meta.durationSec || 10, meta);
-  decisionValidator.markExecuted(action);
-  memoryManager.recordAudit({
-    actor: 'Node-RED',
-    eventType: 'ACTUATOR_AUTHORITY',
-    action,
-    status: 'EXECUTED_SIMULATED',
-    details: { source: body.source || 'http', durationSec: meta.durationSec || 10 }
-  });
-
-  simulator.emit('nodered:actuate', {
-    primaryAction: action,
-    executionStatus: 'EXECUTED',
-    simulationMode: true,
-    telemetry: updated
-  });
-
-  return res.json({ executed: true, simulationMode: true, action, telemetry: updated });
-});
-
 app.use(settings.httpNodeRoot, RED.httpNode);
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -230,7 +186,7 @@ app.post('/api/scenario', (req, res) => {
   decisionValidator.resetCooldowns();
   const injected = simulator.injectScenario(scenario);
   const { decision, telemetry } = runAgentCycleAndActuate(injected, { source: 'scenario-injector', bypassDuplicateCheck: true });
-  n8nClient.sendTelemetryToN8n(telemetry, `scenario:${scenario}`).catch(() => {});
+  n8nClient.sendTelemetryToN8n(telemetry, `scenario:${scenario}`).catch(() => { });
   res.json({ success: true, scenario, telemetry, decision, agentStatus: agenticEngine.getStatus() });
 });
 
@@ -397,6 +353,19 @@ app.post('/api/n8n/decision', requireApiKeyIfConfigured, (req, res) => {
       bioShieldStatus: updatedTelemetry.bioShieldStatus
     };
     memoryManager.updateDecision(decision);
+    memoryManager.recordAudit({
+      actor: 'Node-RED',
+      eventType: 'ACTUATOR_AUTHORITY',
+      action: decision.primaryAction,
+      status: 'EXECUTED_SIMULATED',
+      details: { source: 'n8n-decision', decisionId: decision.id }
+    });
+    simulator.emit('nodered:actuate', {
+      primaryAction: decision.primaryAction,
+      executionStatus: 'EXECUTED',
+      simulationMode: true,
+      telemetry: updatedTelemetry
+    });
   }
 
   res.json({
@@ -437,6 +406,14 @@ app.post('/api/n8n/approval', requireApiKeyIfConfigured, (req, res) => {
   const result = agenticEngine.resolveApproval(approved, simulator, note || 'n8n-approval-endpoint');
   if (!result.success) {
     return res.status(404).json(result);
+  }
+  if (approved && result.decision) {
+    simulator.emit('nodered:actuate', {
+      primaryAction: result.decision.primaryAction,
+      executionStatus: 'APPROVED_AND_EXECUTED',
+      simulationMode: true,
+      telemetry: result.telemetry
+    });
   }
   memoryManager.recordN8nExecution({
     workflowName: 'smartagri_human_approval',

@@ -40,6 +40,9 @@ function applyFullState(payload) {
     latestState.n8nExecutions = payload.n8nExecutions;
     updateN8nExecutionsUI(payload.n8nExecutions);
   }
+  if (payload.auditLogs) {
+    updateAuditLogsUI(payload.auditLogs);
+  }
 }
 
 async function fetchInitialState() {
@@ -54,7 +57,8 @@ async function fetchInitialState() {
       telemetry: data.latestTelemetry,
       logs: data.logs,
       agentStatus: data.agentStatus,
-      n8nExecutions: data.n8nExecutions
+      n8nExecutions: data.n8nExecutions,
+      auditLogs: data.auditLogs
     });
     updateN8nStatusUI(n8nData);
   } catch (err) {
@@ -512,8 +516,8 @@ function updateLogsUI(logs) {
     const timeStr = new Date(log.timestamp).toLocaleTimeString();
     const statusClass =
       log.executionStatus === 'AWAITING_APPROVAL' ? 'pill-amber' :
-      log.executionStatus === 'REJECTED_BY_OPERATOR' || String(log.executionStatus).includes('BLOCK') || String(log.executionStatus).includes('FAULT') || String(log.executionStatus).includes('EMERGENCY') ? 'pill-red' :
-      log.executionStatus === 'MONITORING' ? 'pill-blue' : 'pill-green';
+        log.executionStatus === 'REJECTED_BY_OPERATOR' || String(log.executionStatus).includes('BLOCK') || String(log.executionStatus).includes('FAULT') || String(log.executionStatus).includes('EMERGENCY') ? 'pill-red' :
+          log.executionStatus === 'MONITORING' ? 'pill-blue' : 'pill-green';
 
     const stepsHtml = (log.reasoningSteps || []).map((step) => `<div class="log-step">${escapeHtml(step)}</div>`).join('');
 
@@ -544,6 +548,47 @@ function updateLogsUI(logs) {
         <div class="tool-badges-row">${toolsHtml}</div>
         ${expandedHtml}
         ${stepsHtml}
+      </div>
+    `;
+  }).join('');
+}
+
+function switchHistoryTab(tab) {
+  const decBox = document.getElementById('reasoning-logs');
+  const audBox = document.getElementById('audit-logs-container');
+  const decBtn = document.getElementById('tab-btn-decisions');
+  const audBtn = document.getElementById('tab-btn-audit');
+  if (!decBox || !audBox) return;
+  const showAudit = tab === 'audit';
+  decBox.style.display = showAudit ? 'none' : 'block';
+  audBox.style.display = showAudit ? 'block' : 'none';
+  if (decBtn) {
+    decBtn.style.color = showAudit ? 'var(--text-muted)' : '#fff';
+    decBtn.style.borderColor = showAudit ? 'var(--border-color)' : 'var(--accent-green)';
+  }
+  if (audBtn) {
+    audBtn.style.color = showAudit ? '#fff' : 'var(--text-muted)';
+    audBtn.style.borderColor = showAudit ? 'var(--accent-green)' : 'var(--border-color)';
+  }
+}
+
+function updateAuditLogsUI(auditLogs) {
+  const container = document.getElementById('audit-logs-container');
+  if (!container) return;
+  if (!auditLogs || auditLogs.length === 0) {
+    container.innerHTML = '<div class="log-entry"><div class="log-step">No safety audit entries recorded yet.</div></div>';
+    return;
+  }
+  container.innerHTML = auditLogs.slice(0, 30).map((a) => {
+    const cls = a.status.includes('BLOCK') || a.status.includes('LOCK') || a.status.includes('REJECT') ? 'pill-red' : 'pill-green';
+    return `
+      <div class="log-entry">
+        <div class="log-header">
+          <span class="log-time">[${new Date(a.timestamp).toLocaleTimeString()}]</span>
+          <span class="log-action">${escapeHtml(a.actor)} · ${escapeHtml(a.eventType)}</span>
+          <span class="status-pill ${cls}">${escapeHtml(a.status)}</span>
+        </div>
+        <div class="log-step">Action: ${escapeHtml(a.action || 'NONE')} ${a.details ? '| ' + escapeHtml(JSON.stringify(a.details)) : ''}</div>
       </div>
     `;
   }).join('');

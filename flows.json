@@ -193,7 +193,9 @@
         "x": 990,
         "y": 140,
         "wires": [
-            []
+            [
+                "node_mqtt_status_pub"
+            ]
         ]
     },
     {
@@ -210,7 +212,9 @@
         "x": 1000,
         "y": 200,
         "wires": [
-            []
+            [
+                "node_mqtt_status_pub"
+            ]
         ]
     },
     {
@@ -226,6 +230,25 @@
         "libs": [],
         "x": 1000,
         "y": 260,
+        "wires": [
+            [
+                "node_mqtt_status_pub"
+            ]
+        ]
+    },
+    {
+        "id": "node_mqtt_status_pub",
+        "type": "function",
+        "z": "tab_agri_agent_main",
+        "name": "Publish Actuator Status (MQTT-Ready)",
+        "func": "const sim = global.get('simulator');\nconst t = sim ? sim.getTelemetry({ record: false }) : {};\nmsg.topic = 'smartagri/actuators/status';\nmsg.payload = {\n    simulationMode: true,\n    action: msg.payload?.primaryAction || 'IDLE',\n    pumpStatus: t.pumpStatus || 'OFF',\n    valveStatus: t.valveStatus || 'CLOSED',\n    fertigationPump: t.fertigationPump || 'OFF',\n    bioShieldStatus: t.bioShieldStatus || 'STANDBY',\n    timestamp: new Date().toISOString()\n};\nreturn msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 1270,
+        "y": 200,
         "wires": [
             []
         ]
