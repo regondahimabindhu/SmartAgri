@@ -710,11 +710,28 @@ async function triggerN8nSync() {
   }
 }
 
+async function authorizedFetch(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const storedKey = sessionStorage.getItem('smartagri_api_key');
+  if (storedKey) headers['x-api-key'] = storedKey;
+
+  let res = await fetch(url, { ...options, headers });
+  if (res.status === 401) {
+    const key = window.prompt('Enter SMARTAGRI_API_KEY to authorize this action:');
+    if (key) {
+      sessionStorage.setItem('smartagri_api_key', key.trim());
+      headers['x-api-key'] = key.trim();
+      res = await fetch(url, { ...options, headers });
+    }
+  }
+  return res;
+}
+
 async function triggerEmergencyStop() {
   try {
-    const res = await fetch('/api/safety/emergency-stop', { method: 'POST' });
+    const res = await authorizedFetch('/api/safety/emergency-stop', { method: 'POST' });
     const data = await res.json();
-    applyFullState({ telemetry: data.telemetry });
+    if (data.telemetry) applyFullState({ telemetry: data.telemetry });
     fetchInitialState();
   } catch (err) {
     console.error('Failed emergency stop:', err);
@@ -723,9 +740,9 @@ async function triggerEmergencyStop() {
 
 async function resetEmergencyStop() {
   try {
-    const res = await fetch('/api/safety/reset', { method: 'POST' });
+    const res = await authorizedFetch('/api/safety/reset', { method: 'POST' });
     const data = await res.json();
-    applyFullState({ telemetry: data.telemetry });
+    if (data.telemetry) applyFullState({ telemetry: data.telemetry });
     fetchInitialState();
   } catch (err) {
     console.error('Failed emergency reset:', err);
@@ -748,13 +765,13 @@ async function setAgentMode(mode) {
 
 async function resolveApproval(approved) {
   try {
-    const res = await fetch('/api/n8n/approval', {
+    const res = await authorizedFetch('/api/n8n/approval', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ approved, note: 'Dashboard operator decision' })
     });
     const data = await res.json();
-    applyFullState({ telemetry: data.telemetry });
+    if (data.telemetry) applyFullState({ telemetry: data.telemetry });
     fetchInitialState();
   } catch (err) {
     console.error('Failed approval resolution:', err);

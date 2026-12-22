@@ -12,7 +12,7 @@
       "name": "Webhook (Orchestrator Trigger)",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [200, 320],
+      "position": [160, 320],
       "webhookId": "smartagri-ai-orchestrator"
     },
     {
@@ -29,7 +29,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "continueOnFail": true,
-      "position": [440, 140]
+      "position": [420, 120]
     },
     {
       "parameters": {
@@ -45,7 +45,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "continueOnFail": true,
-      "position": [440, 260]
+      "position": [420, 240]
     },
     {
       "parameters": {
@@ -61,7 +61,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "continueOnFail": true,
-      "position": [440, 380]
+      "position": [420, 360]
     },
     {
       "parameters": {
@@ -77,12 +77,23 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "continueOnFail": true,
-      "position": [440, 500]
+      "position": [420, 480]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 4
+      },
+      "id": "orch-merge",
+      "name": "Merge Specialized Agent Outputs",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [680, 300]
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "=Coordinate agricultural recommendations for crop {{ ($json.telemetry && $json.telemetry.cropType) || 'Tomato' }}. Resolve conflicts prioritizing safety, crop health, and water conservation. Output JSON with primaryAction, confidenceScore, conflictsResolved, reasoningSteps, and actionMeta.",
+        "text": "=Coordinate agricultural recommendations for crop {{ ($('Webhook (Orchestrator Trigger)').first().json.body?.telemetry?.cropType) || 'Tomato' }}. Specialized inputs: {{ JSON.stringify($input.all().map(i => i.json)) }}. Resolve conflicts prioritizing safety, crop health, and water conservation.",
         "options": {
           "systemMessage": "You are the SmartAgri Decision Coordinator Agent. Never confirm plant diseases from sensor data alone, always require human approval for fertilizer dosing, and obey safety duration/dosing caps."
         }
@@ -92,7 +103,7 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 1.7,
       "continueOnFail": true,
-      "position": [720, 320]
+      "position": [920, 300]
     },
     {
       "parameters": {
@@ -103,20 +114,48 @@
       "name": "Google Gemini Chat Model",
       "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
       "typeVersion": 1,
-      "position": [720, 520],
+      "position": [920, 500],
       "credentials": {
         "googlePalmApi": { "id": "env-gemini-api", "name": "GEMINI_API_KEY (Set in n8n Credentials)" }
       }
     },
     {
       "parameters": {
-        "jsCode": "const raw = $input.all().map(i => i.json);\nconst inputTel = ($('Webhook (Orchestrator Trigger)').first().json.body || $('Webhook (Orchestrator Trigger)').first().json).telemetry || {};\nconst weather = $('Call Weather Intelligence').first().json || {};\nconst irrig = $('Call Irrigation Agent').first().json || {};\nconst health = $('Call Crop Health Agent').first().json || {};\nconst fert = $('Call Fertilizer Agent').first().json || {};\n\nlet primaryAction = 'IDLE';\nconst conflictsResolved = [];\nconst reasoningSteps = [];\nlet actionMeta = {};\n\nif (health.riskLevel === 'CRITICAL') {\n  primaryAction = 'TRIGGER_BIOSHIELD';\n  reasoningSteps.push('Crop Health Agent flagged critical fungal-conducive humidity/temp.');\n} else if (weather.rainIncoming && irrig.action === 'START_IRRIGATION') {\n  primaryAction = 'DELAY_IRRIGATION_RAIN';\n  actionMeta = { litersSaved: Math.max(250, irrig.litersNeeded || 250) };\n  conflictsResolved.push('Dry soil overridden by incoming heavy rain forecast.');\n} else if (irrig.action === 'START_IRRIGATION') {\n  primaryAction = fert.needsFertigation ? 'START_FERTIGATION' : 'START_IRRIGATION';\n  actionMeta = { durationSec: Math.min(90, irrig.durationSec || 20), litersNeeded: irrig.litersNeeded, irrigateAlso: Boolean(fert.needsFertigation), recipe: fert.recipe };\n} else if (fert.needsFertigation) {\n  primaryAction = 'START_FERTIGATION';\n  actionMeta = { irrigateAlso: false, recipe: fert.recipe };\n}\n\nreturn [{ json: {\n  workflowName: 'smartagri_ai_orchestrator',\n  primaryAction,\n  confidenceScore: 0.93,\n  conflictsResolved,\n  reasoningSteps: reasoningSteps.length ? reasoningSteps : ['Coordinator synthesized specialized agent outputs'],\n  actionMeta,\n  telemetry: inputTel\n} }];"
+        "jsCode": "const inputTel = ($('Webhook (Orchestrator Trigger)').first().json.body || $('Webhook (Orchestrator Trigger)').first().json).telemetry || {};\nconst weather = $('Call Weather Intelligence').first().json || {};\nconst irrig = $('Call Irrigation Agent').first().json || {};\nconst health = $('Call Crop Health Agent').first().json || {};\nconst fert = $('Call Fertilizer Agent').first().json || {};\nconst llmOut = $('AI Agent (Decision Coordinator)').first().json?.output;\n\nlet primaryAction = 'IDLE';\nconst conflictsResolved = [];\nconst reasoningSteps = [];\nlet actionMeta = {};\n\nif (health.riskLevel === 'CRITICAL') {\n  primaryAction = 'TRIGGER_BIOSHIELD';\n  reasoningSteps.push('Crop Health Agent flagged critical fungal-conducive humidity/temp.');\n} else if (weather.rainIncoming && irrig.action === 'START_IRRIGATION') {\n  primaryAction = 'DELAY_IRRIGATION_RAIN';\n  actionMeta = { litersSaved: Math.max(250, irrig.litersNeeded || 250) };\n  conflictsResolved.push('Dry soil overridden by incoming heavy rain forecast.');\n} else if (irrig.action === 'START_IRRIGATION') {\n  primaryAction = fert.needsFertigation ? 'START_FERTIGATION' : 'START_IRRIGATION';\n  actionMeta = { durationSec: Math.min(90, irrig.durationSec || 20), litersNeeded: irrig.litersNeeded, irrigateAlso: Boolean(fert.needsFertigation), recipe: fert.recipe };\n} else if (fert.needsFertigation) {\n  primaryAction = 'START_FERTIGATION';\n  actionMeta = { irrigateAlso: false, recipe: fert.recipe };\n}\nif (llmOut) reasoningSteps.push('[LLM Coordinator Note] ' + String(llmOut).slice(0, 320));\n\nreturn [{ json: {\n  workflowName: 'smartagri_ai_orchestrator',\n  primaryAction,\n  confidenceScore: 0.93,\n  conflictsResolved,\n  reasoningSteps: reasoningSteps.length ? reasoningSteps : ['Coordinator synthesized specialized agent outputs'],\n  actionMeta,\n  shouldAlert: health.riskLevel === 'CRITICAL' || primaryAction === 'TRIGGER_BIOSHIELD',\n  telemetry: inputTel\n} }];"
       },
       "id": "orch-synth",
       "name": "Deterministic Conflict Synthesizer",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [980, 320]
+      "position": [1180, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [{ "value1": "={{ $json.shouldAlert }}", "value2": true }]
+        }
+      },
+      "id": "orch-if-alert",
+      "name": "Critical Alert?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1400, 180]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.N8N_BASE_URL || 'http://localhost:5678') + '/webhook/smartagri-alert-notification' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": { "timeout": 4000 }
+      },
+      "id": "orch-call-alert",
+      "name": "Dispatch Alert Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "continueOnFail": true,
+      "position": [1620, 140]
     },
     {
       "parameters": {
@@ -138,7 +177,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "continueOnFail": true,
-      "position": [1220, 320]
+      "position": [1420, 340]
     },
     {
       "parameters": {
@@ -150,7 +189,7 @@
       "name": "Respond to Ingestion",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [1440, 320]
+      "position": [1660, 340]
     }
   ],
   "connections": {
@@ -162,13 +201,20 @@
         { "node": "Call Fertilizer Agent", "type": "main", "index": 0 }
       ]]
     },
-    "Call Weather Intelligence": { "main": [[{ "node": "AI Agent (Decision Coordinator)", "type": "main", "index": 0 }]] },
-    "Call Irrigation Agent": { "main": [[{ "node": "AI Agent (Decision Coordinator)", "type": "main", "index": 0 }]] },
-    "Call Crop Health Agent": { "main": [[{ "node": "AI Agent (Decision Coordinator)", "type": "main", "index": 0 }]] },
-    "Call Fertilizer Agent": { "main": [[{ "node": "AI Agent (Decision Coordinator)", "type": "main", "index": 0 }]] },
+    "Call Weather Intelligence": { "main": [[{ "node": "Merge Specialized Agent Outputs", "type": "main", "index": 0 }]] },
+    "Call Irrigation Agent": { "main": [[{ "node": "Merge Specialized Agent Outputs", "type": "main", "index": 1 }]] },
+    "Call Crop Health Agent": { "main": [[{ "node": "Merge Specialized Agent Outputs", "type": "main", "index": 2 }]] },
+    "Call Fertilizer Agent": { "main": [[{ "node": "Merge Specialized Agent Outputs", "type": "main", "index": 3 }]] },
+    "Merge Specialized Agent Outputs": { "main": [[{ "node": "AI Agent (Decision Coordinator)", "type": "main", "index": 0 }]] },
     "Google Gemini Chat Model": { "ai_languageModel": [[{ "node": "AI Agent (Decision Coordinator)", "type": "ai_languageModel", "index": 0 }]] },
     "AI Agent (Decision Coordinator)": { "main": [[{ "node": "Deterministic Conflict Synthesizer", "type": "main", "index": 0 }]] },
-    "Deterministic Conflict Synthesizer": { "main": [[{ "node": "Send Decision to SmartAgri Validator", "type": "main", "index": 0 }]] },
+    "Deterministic Conflict Synthesizer": {
+      "main": [[
+        { "node": "Send Decision to SmartAgri Validator", "type": "main", "index": 0 },
+        { "node": "Critical Alert?", "type": "main", "index": 0 }
+      ]]
+    },
+    "Critical Alert?": { "main": [[{ "node": "Dispatch Alert Notification", "type": "main", "index": 0 }], []] },
     "Send Decision to SmartAgri Validator": { "main": [[{ "node": "Respond to Ingestion", "type": "main", "index": 0 }]] }
   },
   "active": false,

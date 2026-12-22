@@ -173,7 +173,22 @@ async function run() {
     assert(sseText.includes('event: state'), 'SSE stream must emit initial state');
     sseCtrl.abort();
 
-    console.log('ALL 13 SMARTAGRI + NODE-RED + N8N INTEGRATION TESTS PASSED!');
+    // 14. Reservoir dry-run protection check
+    await patch('/api/telemetry', { waterReservoirLevel: 8, soilMoisture: 20, rainProbability: 5 });
+    const dryRun = await post('/api/n8n/decision', {
+      primaryAction: 'START_IRRIGATION',
+      actionMeta: { durationSec: 15 },
+      bypassDuplicateCheck: true
+    });
+    assert.strictEqual(dryRun.decision.executionStatus, 'RESERVOIR_LOW_SAFE_HOLD');
+    await patch('/api/telemetry', { waterReservoirLevel: 85, soilMoisture: 45 });
+
+    // 15. Verify orchestrator workflow includes Merge node & 6-agent reports populated on n8n decision
+    const orchJson = JSON.parse(fs.readFileSync(path.join(wfDir, 'smartagri_ai_orchestrator.json'), 'utf8'));
+    assert(orchJson.nodes.some((n) => n.type === 'n8n-nodes-base.merge'), 'Orchestrator must include Merge node');
+    assert(dryRun.decision.agentReports.soilMonitoring, 'n8n decision should include populated 6-agent reports');
+
+    console.log('ALL 15 SMARTAGRI + NODE-RED + N8N INTEGRATION TESTS PASSED!');
   } finally {
     await RED.stop().catch(() => {});
     server.close();

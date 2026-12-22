@@ -354,6 +354,18 @@ app.post('/api/n8n/telemetry', async (req, res) => {
     }
 
     const n8nResult = await n8nClient.sendTelemetryToN8n(telemetry, body.source || 'api-n8n-telemetry');
+
+    // If n8n successfully handled orchestration and returned or posted a decision, avoid double-actuating locally
+    if (n8nResult.forwarded && n8nResult.response && n8nResult.response.decision) {
+      return res.json({
+        success: true,
+        simulationMode: true,
+        n8n: n8nResult,
+        decision: n8nResult.response.decision,
+        telemetry: n8nResult.response.telemetry || simulator.getTelemetry({ record: false })
+      });
+    }
+
     const { decision, telemetry: finalTelemetry } = runAgentCycleAndActuate(telemetry, {
       source: n8nResult.forwarded ? 'n8n-bridge' : 'local-fallback',
       bypassDuplicateCheck: true
